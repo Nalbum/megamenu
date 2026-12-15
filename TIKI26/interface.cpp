@@ -601,13 +601,16 @@ void clicOrdre() {
   chargerInstrumentsAccueil();
   forceAccueil = true;
   dessinerLignePickerAccueil(pickerSelection);
-  if (ordreCpt >= nb) {                          // derniere case : termine
+  if (ordreCpt >= nb) {                          // derniere case : ordre termine
     for (byte k = nb; k < 4; k++) ordre[k] = 255; // purge des anciens rangs
-    sauverOrdreAccueil(ordreSel == 1);
-    ordreSel = 0;
+    sauverOrdreAccueil(ordreSel == 1);           // ENREGISTRE l'ordre
+    chargerInstrumentsAccueil();
+    forceAccueil = true;
+    ordreSel = 0;                                // fin de la fonction ORDRE...
     ordreCpt = 0;
-    homePicker = false;                          // on revient un cran en arriere
-    dessinerMenu();
+    pickerSelection = 4;                         // ...retour sur la ligne Ordre
+    assurerFenetrePicker();
+    dessinerPickerAccueil();                     // ...mais on RESTE dans la liste
   }
 }
 
@@ -1347,46 +1350,49 @@ void dessinerLogoTiki(int x, int y) {
 }
 
 // ===========================================================================
-//  v71 : VEILLE 1 — ECRAN D'ATTENTE ANIME.
-//  Scene legere : lune, logo TIKI, texte, vagues et petit bateau animes.
-//  dessinerVeilleEcran() dessine la scene COMPLETE (une seule fois a
-//  l'entree en veille) ; animerVeilleEcran() ne redessine que la bande du
-//  bas (economie de temps SPI, appelee toutes les 150 ms par la boucle).
-//  Couleurs fixes "nuit" : indepandant du theme, volontairement sombre.
+//  v72c : VEILLE 1 — ECRAN D'ATTENTE STATIQUE.
+//  Grand titre TIKI 26 + le VRAI bateau : le catamaran Wharram (deux coques
+//  fines a proue en V, trampoline, mat aile, grand-voile a lattes, foc).
+//  AUCUNE animation : la scene est dessinee UNE SEULE fois a l'entree en
+//  veille, puis l'ecran ne bouge plus.
 // ===========================================================================
 void dessinerVeilleEcran() {
   tft.fillScreen(0x0000);                 // fond noir invariable
-  tft.fillCircle(198, 28, 12, 0xFDEF);    // lune
-  tft.fillCircle(193, 24, 10, 0x0000);    // croissant
-  dessinerLogoTiki(103, 62);
-  tft.setTextSize(2);
+  // --- Grand titre ---
+  tft.setTextSize(3);
   tft.setTextColor(0xFFFF, 0x0000);
-  tft.setCursor(77, 118);
+  tft.setCursor(57, 22);
   tft.print("TIKI 26");
   tft.setTextSize(1);
-  tft.setTextColor(0x7BEF, 0x0000);       // gris
-  tft.setCursor(83, 142);
-  tft.print("veille en cours");
-  animerVeilleEcran();
-}
-
-void animerVeilleEcran() {
-  const int YV = 190;                     // haut de la bande animee
-  unsigned long t = millis();
-  tft.fillRect(0, YV, 240, 50, 0x0000);   // efface la bande seulement
-  // Deux couches de vagues en decalage (teal lointaine, cyan proche)
-  for (int x = 0; x < 240; x += 4) {
-    int h1 = (int)(3.0 * sin((x + t / 7.0) * 0.06));
-    int h2 = (int)(2.5 * sin((x + t / 11.0) * 0.045 + 2.0));
-    tft.fillRect(x, YV + 16 + h1, 4, 3, 0x03EF);
-    tft.fillRect(x, YV + 28 + h2, 4, 4, 0x07FF);
+  tft.setTextColor(0x7BEF, 0x0000);
+  tft.setCursor(64, 50);
+  tft.print("JAMES WHARRAM DESIGN");
+  // --- Le catamaran (statique) ---
+  const uint16_t BLANC = 0xFFFF, GRIS = 0x8410, VOILE = 0xC638, EAU = 0x03EF;
+  tft.drawFastHLine(15, 172, 210, EAU);              // ligne d'eau
+  // Deux coques fines, proue en V relevee
+  tft.fillRoundRect(28, 162, 50, 8, 4, BLANC);
+  tft.fillTriangle(76, 162, 88, 166, 76, 170, BLANC);
+  tft.fillRoundRect(126, 162, 50, 8, 4, BLANC);
+  tft.fillTriangle(174, 162, 186, 166, 174, 170, BLANC);
+  // Trampoline : les deux poutres
+  tft.drawFastHLine(36, 154, 148, GRIS);
+  tft.drawFastHLine(42, 138, 136, GRIS);
+  // Mat aile, legerement incline vers l'arriere
+  tft.fillTriangle(112, 154, 124, 154, 120, 54, BLANC);
+  // Grand-voile a lattes (derriere le mat)
+  tft.fillTriangle(110, 58, 110, 150, 56, 150, VOILE);
+  for (byte k = 1; k <= 4; k++) {                    // les 4 lattes
+    int yb = 58 + k * 18;
+    int lx = 110 - (yb - 58) * 54 / 92;
+    tft.drawFastHLine(lx, yb, 110 - lx, 0x0000);
   }
-  // Petit bateau qui tangue et derive doucement
-  int yb = YV + 10 + (int)(2.0 * sin(t / 700.0));
-  int xb = 120 + (int)(18.0 * sin(t / 4000.0));
-  tft.fillTriangle(xb - 1, yb - 12, xb - 1, yb - 2, xb - 11, yb - 2, 0xFFFF);
-  tft.fillTriangle(xb + 1, yb - 9, xb + 1, yb - 2, xb + 8, yb - 2, 0x07E0);
-  tft.fillRect(xb - 13, yb - 1, 26, 3, 0xFDA0);
+  // Foc (devant le mat)
+  tft.fillTriangle(124, 62, 126, 150, 166, 150, 0x7BEF);
+  // --- Pied de page ---
+  tft.setTextColor(0x528A, 0x0000);
+  tft.setCursor(84, 196);
+  tft.print("veille en cours");
 }
 
 // ===========================================================================
@@ -3104,7 +3110,9 @@ void majTextesDefilants() {
       if (ins < 0 || ins >= NB_FONCTIONS) continue;
       char nom[12];
       lireNomInstrument((byte)ins, nom, sizeof(nom));
-      dessinerTexteDefilant(7 + i * 57 + 4, 181, 47, nom, C_GRIS, C_PANNEAU);
+      // v72c : geometrie des cellules 60 px (x = i*60 + 4, y = 186) — les
+      // anciennes coordonnees dessinaient le nom EN DOUBLE, superpose.
+      dessinerTexteDefilant(i * 60 + 4, 186, 52, nom, C_GRIS, C_PANNEAU);
     }
   } else if (profondeur) {
     const Menu* m = menuActuel();
@@ -3209,23 +3217,43 @@ void dessinerLignePickerAccueil(byte i) {
     tft.setTextColor(sel ? C_SEL_TXT : (fonctionOk ? C_BLANC : C_GRIS), bg);
     tft.setCursor(45, y + 3);
     tft.print(nom);
-    if (ordreSel && fonctionOk
-        && ((ordreSel == 1 && (masqueAccueil[modeActuel] & (1UL << ins)))
-            || (ordreSel == 2 && (masqueAccueil2[modeActuel] & (1UL << ins))))) {
-      // v72 : en mode ORDRE, afficher le numero deja attribue a la case
-      const uint8_t* ordre = (ordreSel == 1) ? ordreAccueil[modeActuel] : ordreAccueil2[modeActuel];
-      for (byte k = 0; k < 4; k++) {
-        if (ordre[k] == ins) {
-          tft.setTextColor(sel ? C_SEL_TXT : C_JAUNE, bg);
-          tft.setCursor(203, y + 3);
-          tft.print(char('1' + k));
-          break;
-        }
-      }
-    } else if (!fonctionOk) {             // Marqueur "fonction desactivee"
+    if (!fonctionOk) {                    // Marqueur "fonction desactivee"
       tft.setTextColor(sel ? C_SEL_TXT : C_ROSE, bg);
       tft.setCursor(200, y + 3);
       tft.print(F("INACTIVE"));
+    } else {
+      // v72c : numeros d'ordre affiches EN PERMANENCE (vert = principal,
+      // orange = secondaire). Pendant un reglage d'ordre, seules les cases
+      // deja placees par CE reglage montrent leur numero (jaune).
+      const uint8_t* ordre;
+      if (ordreSel) {
+        if ((ordreSel == 1 && dansVert) || (ordreSel == 2 && dansOrange)) {
+          ordre = (ordreSel == 1) ? ordreAccueil[modeActuel] : ordreAccueil2[modeActuel];
+          for (byte k = 0; k < ordreCpt; k++) {
+            if (ordre[k] == ins) {
+              tft.setTextColor(sel ? C_SEL_TXT : C_JAUNE, bg);
+              tft.setCursor(203, y + 3);
+              tft.print(char('1' + k));
+              break;
+            }
+          }
+        }
+      } else {
+        for (byte k = 0; k < 4; k++) {
+          if (dansVert && ordreAccueil[modeActuel][k] == ins) {
+            tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);
+            tft.setCursor(203, y + 3);
+            tft.print(char('1' + k));
+            break;
+          }
+          if (dansOrange && ordreAccueil2[modeActuel][k] == ins) {
+            tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg);
+            tft.setCursor(203, y + 3);
+            tft.print(char('1' + k));
+            break;
+          }
+        }
+      }
     }
   }
 }

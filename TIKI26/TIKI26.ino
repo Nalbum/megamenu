@@ -523,13 +523,7 @@ void loop() {
     majTextesDefilants();
   }
 
-  // v71 : animation de l'ecran de veille 1 (redessine la bande des vagues
-  // seulement, toutes les 150 ms — tres leger en temps SPI).
-  static unsigned long tVeilleAnim = 0;
-  if (veilleEcran && !ecranNoir && millis() - tVeilleAnim > 150) {
-    tVeilleAnim = millis();
-    animerVeilleEcran();
-  }
+  // v72c : l'ecran de veille est STATIQUE — plus aucun tick d'animation.
 
   // SEUL effet de la veille : le retroeclairage
   analogWrite(TFT_BLK, ecranNoir ? 0 : courant->lumiere * 255 / 10);

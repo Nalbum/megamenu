@@ -187,9 +187,8 @@ void dessinerBadgeMemoire();
 void dessinerTriangleAlerte();
 void dessinerVague(int y, uint16_t couleur);
 void dessinerLogoTiki(int x, int y);
-// v71 : veille 1 — ecran d'attente anime (scene complete puis bande animée)
+// v72c : veille 1 — ecran d'attente STATIQUE (grand logo TIKI 26 Wharram)
 void dessinerVeilleEcran();
-void animerVeilleEcran();
 void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
                            uint16_t coul, uint16_t fond);
 // v64 : l'heure et le titre du bandeau (statique, PLUS de scrolling).
