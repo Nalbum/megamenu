@@ -1388,29 +1388,46 @@ void dessinerBadgeMemoire() {
   tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
 }
 
-// v70 : le carre ALARME de l'entete, nouvelle regle :
+// v72k : le carre ALARME de l'entete, regles unifiees :
+//  - Activee, alerte, son en cours : PAS de fond, uniquement le triangle rouge
+//    (l'alerte prend toute la place) ; barre diagonale si le son est coupe.
 //  - Activee, aucune alerte        : A noir sur fond VERT (inchange).
-//  - Activee, alerte, son en cours : A + bordure rouge (surlignage). Plus
-//    JAMAIS de triangle plein : la popup rouge couvre l'entete de toute facon.
-//  - Son coupe (sourdine)          : petit triangle rouge BARRE d'un trait noir.
-//  - Desactivee                    : R rouge sur fond panneau, bordure rouge ;
-//    le rectangle entier n'est plus rouge, il est juste surligne.
+//  - Desactivee                    : CROIX rouge sur fond panneau, bordure rouge.
+//  - Seuil positif atteint         : mini-carre BLEU (1/4) en bas a droite,
+//    affiche dans TOUS les cas, meme pendant une alerte.
 void dessinerTriangleAlerte() {
   bool actives = courant->alarmesActives;
-  uint16_t fond = actives ? C_VERT : C_PANNEAU;
-  tft.fillRect(182, 3, 26, 26, fond);
-  tft.drawRect(182, 3, 26, 26, actives ? 0xD6BF : C_ROUGE);
-  tft.setTextSize(2);
-  tft.setTextColor(actives ? 0x0000 : C_ROUGE, fond);
-  tft.setCursor(189, 8);
-  tft.print(actives ? 'A' : 'R');
-  if (actives && alerteQuelconque() && !silenceAlarmeJusquaNouvelle)
-    tft.drawRect(183, 4, 24, 24, C_ROUGE);            // Alerte en cours : surligne
-  if (actives && silenceAlarmeJusquaNouvelle) {
-    // Son coupe : le triangle rouge traverse d'une barre noire
+  bool alerte = alerteQuelconque();
+  bool sonne = actives && alerte && !silenceAlarmeJusquaNouvelle;
+  bool mute  = actives && alerte && silenceAlarmeJusquaNouvelle;
+  if (sonne || mute) {
+    // Alerte en cours : aucun fond, uniquement le triangle rouge
+    tft.fillRect(182, 3, 26, 26, C_PANNEAU);
+    tft.drawRect(182, 3, 26, 26, C_ROUGE);
     tft.fillTriangle(206, 11, 195, 24, 206, 24, C_ROUGE);
-    tft.drawLine(194, 23, 207, 10, 0x0000);
-    tft.drawLine(195, 24, 207, 12, 0x0000);
+    if (mute) {                    // barre diagonale = son coupe
+      tft.drawLine(194, 23, 207, 10, 0x0000);
+      tft.drawLine(195, 24, 207, 12, 0x0000);
+    }
+  } else if (actives) {
+    tft.fillRect(182, 3, 26, 26, C_VERT);
+    tft.drawRect(182, 3, 26, 26, 0xD6BF);
+    tft.setTextSize(2);
+    tft.setTextColor(0x0000, C_VERT);
+    tft.setCursor(189, 8);
+    tft.print('A');
+  } else {
+    // Alarme generale desactivee : croix rouge (plus de lettre R)
+    tft.fillRect(182, 3, 26, 26, C_PANNEAU);
+    tft.drawRect(182, 3, 26, 26, C_ROUGE);
+    for (int i = 0; i < 15; i++) {
+      tft.drawPixel(187 + i, 8 + i, C_ROUGE);
+      tft.drawPixel(201 - i, 8 + i, C_ROUGE);
+    }
+  }
+  if (causePositif()) {            // mini-carre BLEU (1/4 du carre), toujours
+    tft.fillRect(195, 16, 13, 13, C_BLEU);
+    tft.drawRect(195, 16, 13, 13, 0xFFFF);
   }
 }
 
