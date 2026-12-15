@@ -290,6 +290,10 @@ void loop() {
           finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
           alarmeAcquitee = true;
           page = PAGE_ALERTES;
+        } else if (page == PAGE_ACCUEIL) {
+          // v72f : clic long depuis l'ACCUEIL sans alarme -> NAVIGATEUR DE
+          // FONCTIONS (une page plein ecran par fonction des 2 groupes).
+          ouvrirNavigateurFonctions();
         } else {
           page = PAGE_ACCUEIL;
         }
@@ -329,8 +333,24 @@ void loop() {
           homePicker = false;                       // -> retour au menu
           dessinerMenu();
         }
+      } else if (foncBrowse) {                      // v72f : navigateur fonctions
+        if (foncPicker) {
+          foncPicker = false;                       // Selecteur -> page fonction
+          dessinerMenu();
+        } else {
+          ouvrirFoncPicker();                       // Page fonction -> selecteur dedie
+          dessinerMenu();
+        }
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
-        alarmeMenuOuvert = false;                   // Liste d'alarmes : on la ferme
+        // v72f : remonte CRAN PAR CRAN comme dans les menus : la fiche
+        // d'edition d'abord, puis la liste, puis la synthese.
+        if (editionAlarme) {
+          editionAlarme = false;
+          seuilAlarmeEnEdition = false;
+          delaiEnEdition = false;
+        } else {
+          alarmeMenuOuvert = false;                 // Liste d'alarmes : on la ferme
+        }
         dessinerMenu();
       } else if (profondeur > 0) {
         profondeur--;                               // Menus : remonte D'UN cran
@@ -499,6 +519,8 @@ void loop() {
       // Statique
     } else if (!profondeur && page == PAGE_ALERTES) {
       majPageAlertes();
+    } else if (foncBrowse && !foncPicker) {
+      dessinerPageFonction(false);    // v72f : valeur seule, 1 fois par seconde
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (editionAlarme) {
         dessinerValeurFicheAlarme();
@@ -525,7 +547,9 @@ void loop() {
   }
 
   static unsigned long tDefile = 0;
-  if (millis() - tDefile > 200) {
+  if (millis() - tDefile > 200 && !ecranNoir && !veilleEcran && !veilleAlarme) {
+    // v72f : plus de texte defilant pendant les veilles (la barre d'en-tete
+    // remontait toute seule au milieu de l'ecran de veille).
     tDefile = millis();
     majTextesDefilants();
   }

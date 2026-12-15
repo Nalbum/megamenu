@@ -33,6 +33,14 @@ void effacerMareeDepuisMenu();
 void rafraichirPickerFonctions();
 void demarrerOrdre();
 void clicOrdre();
+// v72f : navigateur de fonctions plein ecran
+void construirePagesFonctions();
+void ouvrirNavigateurFonctions();
+void ouvrirFoncPicker();
+void dessinerPageFonction(bool complet);
+void dessinerFoncPicker();
+void dessinerLigneFoncPicker(byte i);
+void ajusterFenetreFoncPicker();
 
 // ===========================================================================
 //  SECTION THEMES
@@ -130,6 +138,17 @@ bool groupeVert = true;
 bool pickerActiverMode = true;   // v72 : ligne "Activation" (ACTIVEE/DESACTIVEE)
 byte ordreSel = 0;               // v72 : mode ORDRE en cours (0=non, 1=vert, 2=orange)
 byte ordreCpt = 0;               // v72 : cases deja placees dans l'ordre
+
+// v72f : NAVIGATEUR FONCTIONS PLEIN ECRAN (triple-clic depuis l'accueil).
+// Une page par fonction des groupes principal + secondaire, toutes les
+// donnees affichees en grand ; l'encodeur passe d'une page a l'autre.
+bool foncBrowse = false;         // navigateur ouvert ?
+bool foncPicker = false;         // selecteur de pages dedie ouvert ?
+byte foncBrowseSel = 0;          // page fonction affichee
+byte foncPickerSel = 0;          // selection dans le selecteur dedie
+byte foncPickerFenetre = 0;      // fenetre de defilement du selecteur
+byte foncPage[40];               // liste des fonctions (principal puis secondaire)
+byte foncNbPages = 0;            // nombre de pages = fonctions des 2 groupes
 byte indexGrappe = 0;
 unsigned long tGrappe = 0;
 int8_t instrumentsAccueil[4]  = {0, 2, 3, 6};
@@ -499,6 +518,8 @@ void fermerEcrans() {
   pagePicker = false;
   homePicker = false;
   homePickerFenetre = 0;
+  foncBrowse = false;             // v72f : ferme aussi le navigateur de fonctions
+  foncPicker = false;
   pageSpecialActive = false;
   mareeOuvert = false;                      // v70 : ferme le calcul de maree
   mareeEdition = false;
@@ -755,6 +776,21 @@ void actionClic() {
     return;
   }
 
+  // v72f : NAVIGATEUR DE FONCTIONS. Clic sur une ligne du selecteur dedie ->
+  // page choisie ; clic sur une page fonction -> retour a l'ACCUEIL.
+  if (foncBrowse) {
+    if (foncPicker) {
+      foncPicker = false;
+      foncBrowseSel = (foncPickerSel < foncNbPages) ? foncPickerSel : 0;
+      dessinerMenu();
+    } else {
+      foncBrowse = false;
+      page = PAGE_ACCUEIL;                    // 1re page du menu principal
+      dessinerMenu();
+    }
+    return;
+  }
+
   if (mareeOuvert) {                          // v70 : ecran CALCUL DE MAREE
     if (mareeEdition) {
       mareeEdition = false;                   // Valide la case -> EEPROM (tournant)
@@ -768,6 +804,11 @@ void actionClic() {
   }
 
   if (pagePicker) {
+    if (pagePickerSelection >= NB_PAGES) {    // v72f : nouvelle ligne du bas
+      ouvrirNavigateurFonctions();            // -> navigateur de fonctions
+      dessinerMenu();
+      return;
+    }
     page = pagePickerSelection;
     pagePicker = false;
     pageSpecialActive = false;
@@ -1062,10 +1103,31 @@ void actionTourner(int crans) {
 
   if (pagePicker) {
     byte ancienne = pagePickerSelection;
-    pagePickerSelection = ((pagePickerSelection + crans) % NB_PAGES + NB_PAGES) % NB_PAGES;
+    pagePickerSelection = ((pagePickerSelection + crans) % (NB_PAGES + 1) + NB_PAGES + 1) % (NB_PAGES + 1);
     if (ancienne != pagePickerSelection) {
       dessinerLigneSelectionPage(ancienne);
       dessinerLigneSelectionPage(pagePickerSelection);
+    }
+    return;
+  }
+
+  // v72f : navigateur de fonctions (et son selecteur dedie)
+  if (foncPicker) {
+    if (foncNbPages) {
+      byte ancienne = foncPickerSel;
+      foncPickerSel = ((foncPickerSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
+      if (ancienne != foncPickerSel) {
+        ajusterFenetreFoncPicker();
+        dessinerFoncPicker();
+      }
+    }
+    return;
+  }
+  if (foncBrowse) {
+    if (foncNbPages) {
+      byte ancienne = foncBrowseSel;
+      foncBrowseSel = ((foncBrowseSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
+      if (ancienne != foncBrowseSel) dessinerPageFonction(true);
     }
     return;
   }
@@ -1457,10 +1519,7 @@ void dessinerVeilleEcran() {
   tft.setTextColor(GRIS, 0x0000);
   tft.setCursor(188, 138);
   tft.print("8.5m");
-  // --- Pied de page ---
-  tft.setTextColor(0x528A, 0x0000);
-  tft.setCursor(84, 196);
-  tft.print("veille en cours");
+  // v72f : plus aucun texte en pied de page (demande utilisateur)
 }
 
 // ===========================================================================
@@ -2967,6 +3026,198 @@ void dessinerIconePageMini(byte p, int x, int y, uint16_t c, uint16_t fond) {
   }
 }
 
+// ===========================================================================
+//  v72f : NAVIGATEUR DE FONCTIONS PLEIN ECRAN.
+//  Ouverture : clic long depuis l'ACCUEIL (sans alarme), ou nouvelle ligne
+//  tout en bas du selecteur de pages (alarme ou pas). Une PAGE PAR FONCTION
+//  des groupes principal + secondaire : valeur en grand, seuil, etat de
+//  l'alarme, moyennes, min/max. L'encodeur passe d'une page a l'autre.
+//  Clic simple -> retour a l'ACCUEIL ; double-clic -> selecteur dedie.
+// ===========================================================================
+
+// Construit la liste des pages : fonctions du groupe principal (dans l'ordre
+// memorise), puis du groupe secondaire (dans l'ordre), sans doublon.
+static void ajouterPagesGroupe(uint32_t masque, const uint8_t* ordre, byte nbRangs) {
+  masque &= courant->masqueFonctions;
+  for (byte i = 0; i < nbRangs && foncNbPages < 40; i++) {
+    byte ins = ordre[i];
+    if (ins >= NB_FONCTIONS || !(masque & (1UL << ins))) continue;
+    bool deja = false;
+    for (byte k = 0; k < foncNbPages; k++) if (foncPage[k] == ins) deja = true;
+    if (!deja) foncPage[foncNbPages++] = ins;
+  }
+  for (byte i = 0; i < NB_FONCTIONS && foncNbPages < 40; i++)
+    if (masque & (1UL << i)) {
+      bool deja = false;
+      for (byte k = 0; k < foncNbPages; k++) if (foncPage[k] == i) deja = true;
+      if (!deja) foncPage[foncNbPages++] = i;
+    }
+}
+
+void construirePagesFonctions() {
+  foncNbPages = 0;
+  ajouterPagesGroupe(masqueAccueil[modeActuel],  ordreAccueil[modeActuel],  4);
+  ajouterPagesGroupe(masqueAccueil2[modeActuel], ordreAccueil2[modeActuel], 8);
+  if (foncBrowseSel >= foncNbPages) foncBrowseSel = 0;
+}
+
+void ouvrirNavigateurFonctions() {
+  fermerEcrans();                       // ferme pickers/menus/popups
+  construirePagesFonctions();
+  foncBrowse = true;
+  foncPicker = false;
+  foncBrowseSel = 0;
+  foncPickerSel = 0;
+  foncPickerFenetre = 0;
+}
+
+void ouvrirFoncPicker() {
+  foncPicker = true;
+  foncPickerSel = foncBrowseSel;
+  foncPickerFenetre = 0;
+  ajusterFenetreFoncPicker();
+}
+
+// Page PLEIN ECRAN d'une fonction. complet=false : ne redessine que la valeur
+// (rafraichissement de la seconde, sans clignoter).
+void dessinerPageFonction(bool complet) {
+  if (foncNbPages == 0) {               // aucune fonction -> boite aux lettres
+    dessinerEcranSansFonctions();
+    return;
+  }
+  byte ins = foncPage[foncBrowseSel];
+  appliquerTheme(themeActuel);
+  tft.setFont(NULL);
+  if (complet) {
+    tft.fillScreen(C_NUIT);
+    char nom[14];
+    lireNomInstrument(ins, nom, sizeof(nom));
+    dessinerBandeau(nom, dessinerIconeGauge, C_TURQ);
+    if (enAlerte(ins)) tft.drawRect(1, 35, 238, 203, C_ROUGE);   // cadre d'alerte
+  }
+  char nom[14];
+  float v = valeurInstrument(ins);
+  bool alerte = enAlerte(ins);
+  // --- Valeur en GRAND (taille 4) + unite (taille 2) ---
+  tft.fillRect(6, 44, 228, 52, C_NUIT);
+  char vs[12], us[8];
+  dtostrf(v, 0, decimalesInstrument(ins), vs);
+  lireUniteInstrument(ins, us, sizeof(us));
+  tft.setTextSize(4);
+  tft.setTextColor(alerte ? C_ROUGE : C_TURQ, C_NUIT);
+  tft.setCursor(14, 52);
+  tft.print(vs);
+  tft.setTextSize(2);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(14, 88);
+  tft.print(us);
+  if (!complet) return;
+  // --- Seuil + etat de l'alarme ---
+  char us2[8];
+  lireUniteInstrument(ins, us2, sizeof(us2));
+  char ss[10];
+  dtostrf(courant->seuilAlarme[ins] / 10.0f, 0, decimalesInstrument(ins), ss);
+  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
+  bool sous = (courant->seuilBasMasque & (1UL << ins)) != 0;
+  tft.fillRoundRect(10, 102, 220, 20, 4, C_PANNEAU);
+  tft.setTextSize(1);
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(20, 108);
+  tft.print(F("SEUIL "));
+  tft.print(sous ? F("< ") : F("> "));
+  tft.print(ss); tft.print(' '); tft.print(us2);
+  tft.fillRoundRect(10, 126, 220, 20, 4, C_PANNEAU);
+  tft.setTextColor(surveille ? C_VERT_FIXE : C_ROSE, C_PANNEAU);
+  tft.setCursor(20, 132);
+  tft.print(F("ALARME "));
+  tft.print(surveille ? F("ACTIVEE") : F("DESACTIVEE"));
+  // --- Moyennes 1min / 30min / 3h ---
+  static const char* LB[3] = {"1MIN", "30MIN", "3H"};
+  for (byte f = 0; f < 3; f++) {
+    int x = 10 + f * 74;
+    tft.fillRoundRect(x, 152, 70, 34, 4, C_PANNEAU);
+    tft.setTextColor(C_MENTHE, C_PANNEAU);
+    tft.setCursor(x + 6, 156);
+    tft.print(LB[f]);
+    tft.setTextColor(C_BLANC, C_PANNEAU);
+    tft.setCursor(x + 6, 168);
+    if (moyenneDispo(ins, f)) {
+      char ms[10];
+      dtostrf(lireMoyenne(ins, f), 0, decimalesInstrument(ins), ms);
+      tft.print(ms);
+    } else {
+      tft.print(F("---"));
+    }
+  }
+  // --- MIN / MAX historiques ---
+  char mm[40];
+  construireMinMaxTxt(ins, mm, sizeof(mm));
+  tft.fillRect(10, 192, 220, 12, C_NUIT);
+  tft.setTextSize(1);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(10, 194);
+  tft.print(mm);
+  // --- Indicateur de page + rappel des gestes ---
+  tft.setTextSize(2);
+  tft.setTextColor(C_BLANC, C_NUIT);
+  tft.setCursor(98, 214);
+  tft.print(foncBrowseSel + 1); tft.print('/'); tft.print(foncNbPages);
+  tft.setTextSize(1);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(150, 219);
+  tft.print(F("CLIC ACCUEIL"));
+}
+
+// --- Selecteur de pages DEDIE au navigateur (meme concept que celui du
+//     menu principal : lignes surlignees, encodeur, clic = choisir) ---
+void ajusterFenetreFoncPicker() {
+  while (foncPickerSel < foncPickerFenetre) foncPickerFenetre--;
+  while (foncPickerSel > foncPickerFenetre + 7) foncPickerFenetre++;
+}
+
+void dessinerLigneFoncPicker(byte i) {
+  if (i >= foncNbPages) return;
+  int y = 34 + i * 24 - foncPickerFenetre * 24;
+  bool sel = (i == foncPickerSel);
+  uint16_t bg = sel ? C_SELECT : C_PANNEAU;
+  tft.fillRoundRect(7, y, 226, 20, 4, bg);
+  if (sel) tft.drawRoundRect(7, y, 226, 20, 4, C_JAUNE);
+  byte ins = foncPage[i];
+  // pastille du groupe : vert = principal, orange = secondaire
+  bool vert = (masqueAccueil[modeActuel] & (1UL << ins)) != 0;
+  tft.fillRoundRect(12, y + 3, 20, 14, 3, vert ? C_VERT_FIXE : C_ORANGE_FIXE);
+  tft.setTextSize(1);
+  tft.setTextColor(0x0000, vert ? C_VERT_FIXE : C_ORANGE_FIXE);
+  tft.setCursor(19, y + 7);
+  tft.print(i + 1);
+  char nom[14];
+  lireNomInstrument(ins, nom, sizeof(nom));
+  tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
+  tft.setCursor(42, y + 7);
+  tft.print(nom);
+  float v = valeurInstrument(ins);
+  char vs[10];
+  dtostrf(v, 0, decimalesInstrument(ins), vs);
+  tft.setTextColor(enAlerte(ins) ? C_ROUGE : C_TURQ, bg);
+  tft.setCursor(168, y + 7);
+  tft.print(vs);
+}
+
+void dessinerFoncPicker() {
+  appliquerTheme(themeActuel);
+  tft.setFont(NULL);
+  tft.fillScreen(C_NUIT);
+  tft.fillRect(0, 0, 240, 28, C_PANNEAU);
+  tft.setTextSize(2);
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(22, 6);
+  tft.print(F("PAGES FONCTION"));
+  dessinerBadgeMemoire();
+  byte premier = foncPickerFenetre;
+  for (byte i = premier; i < foncNbPages && i < premier + 8; i++)
+    dessinerLigneFoncPicker(i);
+}
+
 void dessinerMenuFond() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
@@ -2975,6 +3226,8 @@ void dessinerMenuFond() {
   if (popupMemoire) { dessinerPopupMemoire(); return; }   // correctif v59
   if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
   if (homePicker) { dessinerPickerAccueil(); return; }
+  if (foncPicker) { dessinerFoncPicker(); return; }         // v72f
+  if (foncBrowse) { dessinerPageFonction(true); return; }   // v72f
   if (mareeOuvert) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
   if (!profondeur && page == PAGE_ALERTES) { dessinerPageAlertes(); return; }
   if (!profondeur && page == PAGE_ALARMES) { dessinerPageAlarmes(); return; }
@@ -3396,16 +3649,27 @@ void dessinerPickerAccueil() {
 }
 
 // v70 : chaque ligne du selecteur affiche le LOGO de la page devant son nom.
+// v72f : 9 lignes — les 8 pages + une ligne FONCTIONS tout en bas qui ouvre
+// le navigateur de fonctions plein ecran (alarme retentissante ou pas).
 void dessinerLigneSelectionPage(byte i) {
-  int y = 42 + i * 22;
+  int y = 42 + i * 20;
   bool sel = (i == pagePickerSelection);
   uint16_t bg = sel ? C_SELECT : C_PANNEAU;
   tft.fillRoundRect(7, y, 226, 18, 4, bg);
   if (sel) tft.drawRoundRect(7, y, 226, 18, 4, C_JAUNE);
   dessinerIconePageMini(i, 12, y + 3, sel ? C_SEL_TXT : C_MENTHE, bg);   // v72d : icônes fines
+  tft.setTextSize(1);
+  if (i >= NB_PAGES) {                    // v72f : la ligne du bas
+    tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg);
+    tft.setCursor(32, y + 5);
+    tft.print(F("FONCTIONS"));
+    tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);
+    tft.setCursor(212, y + 5);
+    tft.print(F(">"));
+    return;
+  }
   char np[14];
   lireTextePGM(NOMS_PAGES, i, np, sizeof(np));
-  tft.setTextSize(1);
   tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
   tft.setCursor(32, y + 5);
   tft.print(np);
@@ -3419,7 +3683,7 @@ void dessinerSelectionPagePrincipale() {
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
   dessinerBandeau(TT_CHOIXP, 0, 0);
-  for (byte i = 0; i < NB_PAGES; i++) dessinerLigneSelectionPage(i);
+  for (byte i = 0; i <= NB_PAGES; i++) dessinerLigneSelectionPage(i);   // v72f : + FONCTIONS
   tft.setTextColor(C_GRIS, C_NUIT);
   tft.setCursor(8, 228);
   tft.print(F("Tourner : choisir | Clic : valider"));
