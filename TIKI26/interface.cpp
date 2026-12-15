@@ -1350,6 +1350,70 @@ void dessinerPopupSiVisible() {
   if (popupAlarmeVisible()) dessinerPopUpAlarme();
 }
 
+// v68 : POPUP D'ALARME PENDANT LA VEILLE — fenetre plein centre (3/4 de
+// l'ecran) qui reveille l'affichage. Pour chaque alerte : nom, valeur
+// instantanee et seuil declenche. Heure en haut a droite. Jusqu'a 4 alertes,
+// puis "+N AUTRE(S)". Sortie : clic/double-clic/rotation -> page ALERTES ;
+// clic long -> silence x min + retour en veille classique.
+void dessinerPopUpVeille() {
+  const uint16_t fondRouge = 0x6000;
+  tft.fillScreen(0x0000);
+  tft.fillRect(30, 30, 180, 180, fondRouge);
+  tft.drawRect(30, 30, 180, 180, C_JAUNE);
+  tft.drawRect(32, 32, 176, 176, C_JAUNE);
+  tft.setTextSize(2);
+  tft.setTextColor(C_JAUNE, fondRouge);
+  tft.setCursor(44, 38);
+  tft.print(F("ALARME !"));
+  tft.setTextSize(1);
+  tft.setTextColor(0xFFFF, fondRouge);
+  char hb[8];
+  snprintf(hb, sizeof(hb), "%02d:%02d", d.heure, d.minute);
+  tft.setCursor(162, 40);
+  tft.print(hb);
+  int y = 62;
+  byte nb = 0;
+  for (byte p = 0; p <= NB_FONCTIONS; p++) {
+    bool estCale = (p == 0);
+    if (estCale && !(caleBab || caleTri)) continue;
+    if (!estCale && !enAlerte(p - 1)) continue;
+    if (++nb > 4) break;
+    char nom[12];
+    if (estCale) strcpy(nom, "CALE");
+    else lireNomInstrument(p - 1, nom, sizeof(nom));
+    bool recente = (estCale && alerteRecente == 0) || (!estCale && alerteRecente == p);
+    tft.setTextSize(2);
+    tft.setTextColor(recente ? C_JAUNE : 0xFFFF, fondRouge);
+    tft.setCursor(44, y);
+    tft.print(nom);
+    if (!estCale) {
+      char nb2[12], un[6], st[10];
+      dtostrf(valeurInstrument(p - 1), 1, decimalesInstrument(p - 1), nb2);
+      lireUniteInstrument(p - 1, un, sizeof(un));
+      dtostrf(courant->seuilAlarme[p - 1] / 10.0f, 1, 1, st);
+      bool seuilHaut = !(courant->seuilBasMasque & (1UL << (p - 1)));
+      tft.setTextSize(1);
+      tft.setTextColor(0xFFFF, fondRouge);
+      tft.setCursor(44, y + 17);
+      tft.print(nb2); tft.print(un);
+      tft.setTextColor(C_JAUNE, fondRouge);
+      tft.print(seuilHaut ? F(" > seuil ") : F(" < seuil "));
+      tft.print(st);
+    }
+    y += 30;
+  }
+  if (nb > 4) {
+    tft.setTextSize(1);
+    tft.setTextColor(C_JAUNE, fondRouge);
+    tft.setCursor(44, 182);
+    tft.print(F("+")); tft.print(nb - 4); tft.print(F(" AUTRE(S)"));
+  }
+  tft.setTextSize(1);
+  tft.setTextColor(C_JAUNE, fondRouge);
+  tft.setCursor(40, 196);
+  tft.print(F("CLIC: ALERTES | LONG: SILENCE"));
+}
+
 // ===========================================================================
 //  SECTION PAGE ACCUEIL
 // ===========================================================================

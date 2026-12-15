@@ -129,6 +129,7 @@ int lireCrans() {
 #define FENETRE_DOUBLE_CLIC_MAX 600UL
 
 bool boutonPresse = false;   // v63 : expose l'etat du bouton (feedback badge)
+bool veilleAlarme = false;   // v68 : popup d'alarme PLEIN CENTRE pendant la veille
 
 int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
                      // 2=double-clic  3=appui tres long SANS relachement
@@ -275,23 +276,42 @@ void loop() {
     tGeste = millis();
     if (btn == 3) {                                 // CLIC LONG (seuil reglable 1-3 s)
       // v62 : comportement UNIQUE et identique partout. S'il y a une ou
-      // plusieurs alertes : silence 2 min (reglage delaiSilence) + page
+      // plusieurs alertes : silence x min (reglage delaiSilence) + page
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
-      // C'est desormais le SEUL moyen de couper le son d'alarme.
       ecranNoir = false;
       bip(DUREE_BIP_LONG, max(courant->longVolume, 3), courant->longFreq * 100);              // v67 : duree fixe
-      fermerEcrans();
-      // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
-      // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
-      // long redevient un simple retour accueil.
-      if (popupAlarmeVisible()) {
-        silenceAlarmeJusquaNouvelle = true;         // Silence (pas un basculement)
+      if (veilleAlarme) {
+        // v68 : depuis la popup de veille -> silence x min puis retour en
+        // veille CLASSIQUE (ecran coupe, sans popup). La LED continue de
+        // clignoter tant qu'une alerte est en cours.
+        veilleAlarme = false;
+        silenceAlarmeJusquaNouvelle = true;
         finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
         alarmeAcquitee = true;
-        page = PAGE_ALERTES;
+        ecranNoir = true;
+        popupEtaitVisible = false;
       } else {
-        page = PAGE_ACCUEIL;
+        fermerEcrans();
+        // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
+        // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
+        // long redevient un simple retour accueil.
+        if (popupAlarmeVisible()) {
+          silenceAlarmeJusquaNouvelle = true;         // Silence (pas un basculement)
+          finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
+          alarmeAcquitee = true;
+          page = PAGE_ALERTES;
+        } else {
+          page = PAGE_ACCUEIL;
+        }
+        dessinerMenu();
       }
+    } else if (veilleAlarme) {
+      // v68 : depuis la popup de veille, TOUT autre geste (clic, double-clic,
+      // rotation) ouvre la page ALERTES EN COURS.
+      veilleAlarme = false;
+      ecranNoir = false;
+      fermerEcrans();
+      page = PAGE_ALERTES;
       dessinerMenu();
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
@@ -371,37 +391,61 @@ void loop() {
     alerteRecente = -1;
   }
 
+  // v68 : ALARME PENDANT LA VEILLE -> popup PLEIN CENTRE (3/4 de l'ecran).
+  // Entre si l'ecran est eteint et qu'une alerte non mutee est visible.
+  if (ecranNoir && !veilleAlarme && popupAlarmeVisible()) {
+    veilleAlarme = true;
+    alarmeAcquitee = false;         // la sonnerie reprend
+    ecranNoir = false;
+    popupEtaitVisible = false;
+    tGeste = millis();
+    dessinerPopUpVeille();
+  }
+  // Plus aucune alerte pendant la popup -> retour en veille classique.
+  if (veilleAlarme && !alerteQuelconque()) {
+    veilleAlarme = false;
+    ecranNoir = true;
+    popupEtaitVisible = false;
+  }
+  // Pendant la popup de veille : pas de remise en veille auto (l'ecran
+  // attend un geste), et tGeste reste frais.
+  if (veilleAlarme) tGeste = millis();
+
   if (changementEtatAlarme) {
     // v65 : la popup remplace la barre d'en-tete sur TOUTES les pages.
-    if (popupAlarmeVisible()) {
+    if (veilleAlarme) {
+      dessinerPopUpVeille();        // v68 : la popup de veille se rafraichit
+    } else if (popupAlarmeVisible()) {
       dessinerPopUpAlarme();
     } else {
       dessinerTriangleAlerte();
     }
-    if (!profondeur && page == PAGE_ALERTES) {
-      dessinerPageAlertes();
-    } else if (!profondeur && page == PAGE_ALARMES) {
-      if (alarmeMenuOuvert && !editionAlarme) {
-        dessinerCompteurAlarmes();
-        majListeAlarmes();
-      } else if (!alarmeMenuOuvert) {
-        majSyntheseAlarmes();
+    if (!veilleAlarme) {
+      if (!profondeur && page == PAGE_ALERTES) {
+        dessinerPageAlertes();
+      } else if (!profondeur && page == PAGE_ALARMES) {
+        if (alarmeMenuOuvert && !editionAlarme) {
+          dessinerCompteurAlarmes();
+          majListeAlarmes();
+        } else if (!alarmeMenuOuvert) {
+          majSyntheseAlarmes();
+        }
+      } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()) {
+        dessinerBateau();
       }
-    } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()) {
-      dessinerBateau();
     }
   }
   masqueAlarmePrecedent = masqueAlarmeActuel;
 
   bool surAlertes = (!profondeur && page == PAGE_ALERTES);
-  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible) {
+  if (!ecranNoir && !veilleAlarme && popupAlarmeVisible() && !popupEtaitVisible) {
     dessinerPopUpAlarme();
   }
   if (ecranNoir || (!popupAlarmeVisible() && popupEtaitVisible)) {
     if (!ecranNoir) dessinerMenu();   // La popup s'efface : on restaure la page
     popupEtaitVisible = false;
   } else {
-    popupEtaitVisible = popupAlarmeVisible();
+    popupEtaitVisible = popupAlarmeVisible() && !veilleAlarme;
   }
 
   if (masqueAlarmeActuel && courant->alarmesActives && !silenceAlarmeJusquaNouvelle
@@ -412,7 +456,8 @@ void loop() {
   }
 
   // Veille automatique : retroeclairage seulement, le fond continue de tourner
-  if (!ecranNoir && millis() - tGeste > MS_VEILLE[constrain(courant->veille, 0, 3)]) {
+  // (jamais pendant la popup de veille : elle attend un geste)
+  if (!ecranNoir && !veilleAlarme && millis() - tGeste > MS_VEILLE[constrain(courant->veille, 0, 3)]) {
     ecranNoir = true;
     popupEtaitVisible = false;
   }
@@ -420,7 +465,9 @@ void loop() {
   // ---- Rafraichissement lent (1 fois par seconde, ecran allume seulement) --
   if (millis() - tMaj > 1000 && !ecranNoir) {
     tMaj = millis();
-    if (confirmation != CONF_NONE || popupMemoire
+    if (veilleAlarme) {
+      dessinerPopUpVeille();          // v68 : valeurs instantanees rafraichies
+    } else if (confirmation != CONF_NONE || popupMemoire
         || (popupAlarmeVisible() && !surAlertes)) {
       // Ecrans modaux : aucun rafraichissement (stabilite)
     } else if (pagePicker) {

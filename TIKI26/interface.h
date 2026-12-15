@@ -197,6 +197,8 @@ void dessinerIconeInfo(int x, int y, uint16_t c);
 void dessinerIconeJournal(int x, int y, uint16_t c);
 void dessinerIconeEngrenage(int x, int y, uint16_t c);
 void dessinerPopUpAlarme();
+void dessinerPopUpVeille();               // v68 : alarme pendant la veille (centre)
+extern bool veilleAlarme;                 // v68 : popup de veille active
 void dessinerPopupMemoire();
 void dessinerPopupSiVisible();
 
