@@ -110,6 +110,7 @@ byte debutFenetre[5] = {0, 0, 0, 0, 0};   // Debut de la fenetre visible, par ni
 bool edition = false;
 bool ecranNoir = false;
 bool veilleDemandee = false;
+bool veilleEcran = false;        // v71 : veille 1 (ecran d'attente anime)
 bool pageSpecialActive = false;
 bool fonPickerActive = false;              // Ecran LISTE DE FONCTIONS
 byte fonPickerSelection = 0, fonPickerFenetre = 0;
@@ -194,7 +195,7 @@ const char P_JOURR[]   PROGMEM = "Jour";
 const char P_MOIS[]    PROGMEM = "Mois";
 const char P_ANNEE[]   PROGMEM = "Annee (20xx)";
 const char P_LUMIERE[] PROGMEM = "Lumiere";
-const char P_VEILLEE[] PROGMEM = "Veille";
+const char P_VEILLEE[] PROGMEM = "Veille totale";
 const char P_LEDON[]   PROGMEM = "LED allumee";
 const char P_LEDF[]    PROGMEM = "LED force";
 const char P_COUPER[]  PROGMEM = "Couper ecran";
@@ -268,7 +269,8 @@ const char* const NOM_MODE[]            PROGMEM = {T_BASIC, T_MEM1, T_MEM2};
 const char* const NOM_POMPE[]           PROGMEM = {T_AUTO, T_OFF, T_ON};
 const char* const NOM_FEUX[]            PROGMEM = {T_OFF, T_VOILE, T_MOTEUR, T_MOUILL};
 const char* const NOM_ECL[]             PROGMEM = {T_OFF, T_ROUGE, T_VERT};
-const char* const NOM_VEILLE[]          PROGMEM = {T_10S, T_30S, T_1MIN, T_4MIN};
+// v71 : extinction TOTALE (apres l'ecran de veille anime), 5 s a 5 min
+const char* const NOM_VEILLE[]          PROGMEM = {T_5S, T_10S, T_30S, T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_SILENCE[]         PROGMEM = {T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_PERIODES_GRAPPE[] PROGMEM = {T_5S, T_12S, T_20S};
 const char* const NOMS_PAGES[]          PROGMEM = {T_PALARM, T_PALERTES, T_PACCUEIL, T_PMODE, T_PINSTR, T_PINFOS, T_PJOURNAL, T_PREGL};
@@ -466,6 +468,7 @@ int8_t* valeurItem(const Item& it) {
 // ===========================================================================
 void fermerEcrans() {
   ecranNoir = false;
+  veilleEcran = false;            // v71 : ferme aussi l'ecran d'attente
   edition = false;
   confirmation = CONF_NONE;
   popupMemoire = false;
@@ -803,7 +806,7 @@ void actionClic() {
       dessinerSelectionPagePrincipale();
       return;
     }
-    if (page == PAGE_INFOS || page == PAGE_JOURNAL || page == PAGE_ALERTES)
+    if (page == PAGE_JOURNAL || page == PAGE_ALERTES)
       return;                                  // Pages de lecture : statiques
     pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
     debutFenetre[0] = 0;
@@ -1266,6 +1269,103 @@ void dessinerLogoTiki(int x, int y) {
   tft.fillTriangle(x + 13, y + 8, x + 20, y + 19, x + 13, y + 19, C_MENTHE);
   tft.fillTriangle(x + 22, y + 9, x + 22, y + 20, x + 16, y + 20, C_MENTHE);
   tft.fillTriangle(x + 24, y + 11, x + 32, y + 20, x + 24, y + 20, C_BLANC);
+}
+
+// ===========================================================================
+//  v71 : VEILLE 1 — ECRAN D'ATTENTE ANIME.
+//  Scene legere : lune, logo TIKI, texte, vagues et petit bateau animes.
+//  dessinerVeilleEcran() dessine la scene COMPLETE (une seule fois a
+//  l'entree en veille) ; animerVeilleEcran() ne redessine que la bande du
+//  bas (economie de temps SPI, appelee toutes les 150 ms par la boucle).
+//  Couleurs fixes "nuit" : indepandant du theme, volontairement sombre.
+// ===========================================================================
+void dessinerVeilleEcran() {
+  tft.fillScreen(0x0000);                 // fond noir invariable
+  tft.fillCircle(198, 28, 12, 0xFDEF);    // lune
+  tft.fillCircle(193, 24, 10, 0x0000);    // croissant
+  dessinerLogoTiki(103, 62);
+  tft.setTextSize(2);
+  tft.setTextColor(0xFFFF, 0x0000);
+  tft.setCursor(77, 118);
+  tft.print("TIKI 26");
+  tft.setTextSize(1);
+  tft.setTextColor(0x7BEF, 0x0000);       // gris
+  tft.setCursor(83, 142);
+  tft.print("veille en cours");
+  animerVeilleEcran();
+}
+
+void animerVeilleEcran() {
+  const int YV = 190;                     // haut de la bande animee
+  unsigned long t = millis();
+  tft.fillRect(0, YV, 240, 50, 0x0000);   // efface la bande seulement
+  // Deux couches de vagues en decalage (teal lointaine, cyan proche)
+  for (int x = 0; x < 240; x += 4) {
+    int h1 = (int)(3.0 * sin((x + t / 7.0) * 0.06));
+    int h2 = (int)(2.5 * sin((x + t / 11.0) * 0.045 + 2.0));
+    tft.fillRect(x, YV + 16 + h1, 4, 3, 0x03EF);
+    tft.fillRect(x, YV + 28 + h2, 4, 4, 0x07FF);
+  }
+  // Petit bateau qui tangue et derive doucement
+  int yb = YV + 10 + (int)(2.0 * sin(t / 700.0));
+  int xb = 120 + (int)(18.0 * sin(t / 4000.0));
+  tft.fillTriangle(xb - 1, yb - 12, xb - 1, yb - 2, xb - 11, yb - 2, 0xFFFF);
+  tft.fillTriangle(xb + 1, yb - 9, xb + 1, yb - 2, xb + 8, yb - 2, 0x07E0);
+  tft.fillRect(xb - 13, yb - 1, 26, 3, 0xFDA0);
+}
+
+// ===========================================================================
+//  v71 : ICONES du menu REGLAGES (mReglages) — petits glyphes 12x12 dessines
+//  devant chaque ligne, inspirés du nom du parametre. `fond` sert a ouvrir
+//  l'arc de la fleche "reset" (meme couleur que la ligne).
+// ===========================================================================
+void dessinerIconeReglages(byte i, int x, int y, uint16_t c, uint16_t fond) {
+  switch (i) {
+    case 0:                                        // Soleil : ECRAN
+      tft.fillCircle(x + 6, y + 6, 3, c);
+      for (byte k = 0; k < 8; k++) {
+        float a = k * 0.7854;
+        tft.drawPixel(x + 6 + (int)(6.5 * cos(a)), y + 6 + (int)(6.5 * sin(a)), c);
+      }
+      break;
+    case 1:                                        // Note : SON
+      tft.fillCircle(x + 4, y + 9, 2, c);
+      tft.drawLine(x + 6, y + 9, x + 6, y + 2, c);
+      tft.drawLine(x + 6, y + 2, x + 10, y + 4, c);
+      break;
+    case 2:                                        // Horloge
+      tft.drawCircle(x + 6, y + 6, 5, c);
+      tft.drawLine(x + 6, y + 6, x + 6, y + 2, c);
+      tft.drawLine(x + 6, y + 6, x + 9, y + 7, c);
+      break;
+    case 3:                                        // Poussoir : BOUTON
+      tft.drawRect(x + 1, y + 3, 10, 8, c);
+      tft.fillCircle(x + 6, y + 7, 2, c);
+      break;
+    case 4:                                        // Fleche circulaire : RESET
+      tft.drawCircle(x + 6, y + 6, 5, c);
+      tft.fillRect(x + 6, y + 6, 6, 6, fond);      // ouvre le quart bas-droit
+      tft.fillTriangle(x + 8, y + 1, x + 12, y + 4, x + 8, y + 7, c);
+      break;
+    case 5:                                        // Grille : AFFICHAGE ACCUEIL
+      tft.drawRect(x + 1, y + 1, 4, 4, c);
+      tft.drawRect(x + 7, y + 1, 4, 4, c);
+      tft.drawRect(x + 1, y + 7, 4, 4, c);
+      tft.drawRect(x + 7, y + 7, 4, 4, c);
+      break;
+    case 6:                                        // Liste : LISTE DE FONCTIONS
+      for (byte k = 0; k < 3; k++) {
+        tft.fillRect(x + 1, y + 2 + k * 4, 2, 2, c);
+        tft.drawLine(x + 5, y + 3 + k * 4, x + 11, y + 3 + k * 4, c);
+      }
+      break;
+    case 7:                                        // Palette : THEME
+      tft.fillCircle(x + 6, y + 6, 5, c);
+      tft.fillCircle(x + 4, y + 4, 1, fond);
+      tft.fillCircle(x + 8, y + 5, 1, fond);
+      tft.fillCircle(x + 5, y + 8, 1, fond);
+      break;
+  }
 }
 
 void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
@@ -2570,8 +2670,13 @@ void dessinerLigne(int i) {
 
   tft.setFont(NULL);
   tft.setTextSize(1);
+  // v71 : icone devant chaque ligne du menu REGLAGES, texte decale a droite
+  bool icone = (m == &mReglages && i < nbM);
+  if (icone)
+    dessinerIconeReglages((byte)i, 12, y + 10, selection ? C_SEL_TXT : C_TURQ, fond);
   if (!estInfo)
-    dessinerTexteDefilant(15, y + 13, 120, nom, selection ? C_SEL_TXT : C_BLANC, fond);
+    dessinerTexteDefilant(icone ? 30 : 15, y + 13, icone ? 105 : 120, nom,
+                          selection ? C_SEL_TXT : C_BLANC, fond);
 
   if (bascule) {
     uint16_t badge = active ? 0x25A5 : 0x6000;
@@ -2651,6 +2756,7 @@ void dessinerIconePage(int x, int y, uint16_t c) {
 void dessinerMenuFond() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
+  if (veilleEcran) { dessinerVeilleEcran(); return; }   // v71 : ecran d'attente
   if (confirmation != CONF_NONE) { dessinerConfirmation(); return; }
   if (popupMemoire) { dessinerPopupMemoire(); return; }   // correctif v59
   if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
@@ -2947,7 +3053,7 @@ void majTextesDefilants() {
   // v65 : la popup d'alarme remplace la barre d'en-tete : AUCUN rafraichissement
   // du bandeau ni des badges tant qu'elle est visible (elle est au-dessus de tout).
   if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker
-      || fonPickerActive || popupAlarmeVisible()) return;
+      || fonPickerActive || popupAlarmeVisible() || veilleEcran) return;
 
   // v62/v63 : badge page — flash violet apres un clic / changement de page,
   // et CLIGNOTEMENT tant que le bouton est maintenu (retour visuel de la

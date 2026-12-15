@@ -126,6 +126,10 @@ extern byte idx[5];
 extern bool edition;
 extern bool ecranNoir;             // Veille : QUE le retroeclairage s'eteint
 extern bool veilleDemandee;
+extern bool veilleEcran;           // v71 : veille 1 = ecran d'attente anime
+// v71 : delai FIXE (non reglable, constante de code) avant l'ecran de veille.
+// La veille 2 (extinction totale) est reglee EN PLUS, de 5 s a 5 min.
+const unsigned long MS_VEILLE_ECRAN = 30000UL;
 extern bool pageSpecialActive;
 extern bool fonPickerActive;              // Ecran "LISTE DE FONCTIONS" ouvert
 extern byte fonPickerSelection, fonPickerFenetre;
@@ -186,6 +190,9 @@ void dessinerBadgeMemoire();
 void dessinerTriangleAlerte();
 void dessinerVague(int y, uint16_t couleur);
 void dessinerLogoTiki(int x, int y);
+// v71 : veille 1 — ecran d'attente anime (scene complete puis bande animée)
+void dessinerVeilleEcran();
+void animerVeilleEcran();
 void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
                            uint16_t coul, uint16_t fond);
 // v64 : l'heure et le titre du bandeau (statique, PLUS de scrolling).

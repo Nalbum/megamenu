@@ -58,7 +58,7 @@ struct Params {
   int8_t volumeAlarme;   // Volume de l'alarme (0..10)
   int8_t sonClic;        // 1 = un clic sonore accompagne chaque action
   int8_t lumiere;        // Luminosite de l'ecran (1..10)
-  int8_t veille;         // Delai de mise en veille (index dans MS_VEILLE)
+  int8_t veille;         // v71 : duree d'extinction TOTALE (index MS_VEILLE2, 5s..5min, EN PLUS de l'ecran de veille)
   uint8_t etatRelais[NB_RELAIS];
   int16_t seuilAlarme[32];       // Seuils en DIXIEMES d'unite (32 fonctions)
   uint32_t alarmesMasque;        // bit i = 1 -> fonction i surveillee

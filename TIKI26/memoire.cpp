@@ -88,7 +88,7 @@ void normaliserParams(Params &p) {
   p.volumeAlarme = constrain(p.volumeAlarme, 1, 10);
   p.sonClic = p.sonClic ? 1 : 0;
   p.lumiere = constrain(p.lumiere, 1, 10);
-  p.veille = constrain(p.veille, 0, 3);
+  p.veille = constrain(p.veille, 0, 5);   // v71 : 6 durees d'extinction (5s..5min)
   p.delaiSilence = constrain(p.delaiSilence, 0, 2);
   // v67 : 0 = aucune fonction (choix "TOUT DESACTIVER") est un etat VALIDE,
   // on ne le remplace plus par les 12 fonctions historiques.

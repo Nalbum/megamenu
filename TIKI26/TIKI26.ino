@@ -37,7 +37,12 @@ const byte CALE_BAB = 30, CALE_TRI = 31;
 const bool LED_ANODE_COMMUNE = false;  // Cablage de la LED RVB
 const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
 
-const unsigned long MS_VEILLE[]         = {10000UL, 30000UL, 60000UL, 240000UL};
+// v71 : veille 2 (extinction TOTALE, retroeclairage coupe) — duree EN PLUS
+// du delai fixe de la veille 1 (MS_VEILLE_ECRAN, voir interface.h). Mini 5 s,
+// maxi 5 min. L'ancien reglage "Veille" est reutilise (meme octet EEPROM),
+// aucune migration necessaire : les anciennes valeurs 0..3 tombent sur des
+// durees valides de la nouvelle table.
+const unsigned long MS_VEILLE2[]        = {5000UL, 10000UL, 30000UL, 60000UL, 120000UL, 300000UL};
 const unsigned long MS_PERIODE_GRAPPE[] = {5000UL, 12000UL, 20000UL};
 
 // ============================================================================
@@ -77,7 +82,7 @@ void animerLed() {
   unsigned long t = millis();
   if (alerteQuelconque()) {
     setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
-  } else if (ecranNoir) {
+  } else if (ecranNoir || veilleEcran) {
     setLed(0, 0, 0);
   } else if (profondeur || page != PAGE_ACCUEIL) {
     setLed(0, 0, 65 + 40 * sin(t / 180.0) * sin(t / 400.0));
@@ -294,6 +299,9 @@ void loop() {
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
+    } else if (veilleEcran) {
+      veilleEcran = false;                          // v71 : reveil veille 1
+      dessinerMenu();
     } else if (btn == 2) {                          // DOUBLE-CLIC
       // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
@@ -332,6 +340,7 @@ void loop() {
 
   if (veilleDemandee) {
     veilleDemandee = false;
+    veilleEcran = false;       // veille manuelle : extinction directe
     ecranNoir = true;          // Veille = retroeclairage coupe, RIEN d'autre
     popupEtaitVisible = false;
   }
@@ -377,6 +386,7 @@ void loop() {
   if (ecranNoir && !veilleAlarme && popupAlarmeVisible()) {
     veilleAlarme = true;
     alarmeAcquitee = false;         // la sonnerie reprend
+    veilleEcran = false;
     ecranNoir = false;
     popupEtaitVisible = false;
     tGeste = millis();
@@ -385,6 +395,7 @@ void loop() {
   // Plus aucune alerte pendant la popup -> retour en veille classique.
   if (veilleAlarme && !alerteQuelconque()) {
     veilleAlarme = false;
+    veilleEcran = false;
     ecranNoir = true;
     popupEtaitVisible = false;
   }
@@ -394,7 +405,10 @@ void loop() {
 
   if (changementEtatAlarme) {
     // v65 : la popup remplace la barre d'en-tete sur TOUTES les pages.
-    if (veilleAlarme) {
+    if (veilleEcran) {
+      // v71 : en veille 1, pas de bandeau a rafraichir — juste la popup
+      if (popupAlarmeVisible()) dessinerPopUpAlarme();
+    } else if (veilleAlarme) {
       dessinerPopUpVeille();        // v68 : la popup de veille se rafraichit
     } else if (popupAlarmeVisible()) {
       dessinerPopUpAlarme();
@@ -433,18 +447,29 @@ void loop() {
       && !alarmeAcquitee && millis() - tAlarme > 900) {
     tAlarme = tGeste = millis();
     ecranNoir = false;
+    veilleEcran = false;          // v71 : une alarme sort aussi de la veille 1
     bip(DUREE_BIP_ALARME, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v67
   }
 
-  // Veille automatique : retroeclairage seulement, le fond continue de tourner
-  // (jamais pendant la popup de veille : elle attend un geste)
-  if (!ecranNoir && !veilleAlarme && millis() - tGeste > MS_VEILLE[constrain(courant->veille, 0, 3)]) {
+  // v71 : DOUBLE VEILLE, les deux mesurees depuis le DERNIER geste.
+  // Veille 1 : ecran d'attente anime, apres un delai FIXE (constante de code).
+  if (!ecranNoir && !veilleAlarme && !veilleEcran && millis() - tGeste > MS_VEILLE_ECRAN) {
+    veilleEcran = true;
+    popupEtaitVisible = false;
+    dessinerMenu();
+  }
+  // Veille 2 : extinction TOTALE (retroeclairage seulement), reglee de 5 s
+  // a 5 min, comptees EN PLUS du delai de la veille 1 (jamais moins de 5 s
+  // entre les deux, garanti par la table MS_VEILLE2).
+  if (!ecranNoir && !veilleAlarme
+      && millis() - tGeste > MS_VEILLE_ECRAN + MS_VEILLE2[constrain(courant->veille, 0, 5)]) {
+    veilleEcran = false;
     ecranNoir = true;
     popupEtaitVisible = false;
   }
 
   // ---- Rafraichissement lent (1 fois par seconde, ecran allume seulement) --
-  if (millis() - tMaj > 1000 && !ecranNoir) {
+  if (millis() - tMaj > 1000 && !ecranNoir && !veilleEcran) {
     tMaj = millis();
     if (veilleAlarme) {
       dessinerPopUpVeille();          // v68 : valeurs instantanees rafraichies
@@ -484,6 +509,14 @@ void loop() {
   if (millis() - tDefile > 200) {
     tDefile = millis();
     majTextesDefilants();
+  }
+
+  // v71 : animation de l'ecran de veille 1 (redessine la bande des vagues
+  // seulement, toutes les 150 ms — tres leger en temps SPI).
+  static unsigned long tVeilleAnim = 0;
+  if (veilleEcran && !ecranNoir && millis() - tVeilleAnim > 150) {
+    tVeilleAnim = millis();
+    animerVeilleEcran();
   }
 
   // SEUL effet de la veille : le retroeclairage
