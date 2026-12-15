@@ -61,8 +61,7 @@ Params parametresUsine() {
   p.lumiere = 8;  p.veille = 2;
   p.masqueFonctions = 0x00000FFF;   // Usine : les 12 fonctions historiques actives
   p.clicMs = 8;                     // Clic bref par defaut
-  p.miLong = 15;                    // Mi-long : 1,5 s
-  p.tresLong = 30;                  // Tres long : 3 s
+  p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = 1;
   p.etatRelais[R_POMPE] = 0;      // La pompe est geree par le mode AUTO
   return p;
@@ -74,20 +73,16 @@ void normaliserParams(Params &p) {
   p.alarmesActives = p.alarmesActives ? 1 : 0;
   p.ledOn = p.ledOn ? 1 : 0;
   p.ledForce = constrain(p.ledForce, 1, 10);
-  p.volumeClic = constrain(p.volumeClic, 0, 10);
-  p.volumeAlarme = constrain(p.volumeAlarme, 0, 10);
+  // v62 : volumes mini 1 (pour couper un son il y a une option dediee)
+  p.volumeClic = constrain(p.volumeClic, 1, 10);
+  p.volumeAlarme = constrain(p.volumeAlarme, 1, 10);
   p.sonClic = p.sonClic ? 1 : 0;
   p.lumiere = constrain(p.lumiere, 1, 10);
   p.veille = constrain(p.veille, 0, 3);
   p.delaiSilence = constrain(p.delaiSilence, 0, 2);
   p.masqueFonctions = p.masqueFonctions ? p.masqueFonctions : 0x00000FFF;
   p.clicMs = constrain(p.clicMs, 1, 60);
-  p.miLong = constrain(p.miLong, 5, 50);
-  p.tresLong = constrain(p.tresLong, 10, 90);
-  if (p.tresLong < p.miLong + 5) {   // Le tres long DOIT depasser le mi-long
-    p.miLong = min(p.miLong, 40);
-    p.tresLong = p.miLong + 10;
-  }
+  p.tresLong = constrain(p.tresLong, 10, 30);   // v62 : clic long entre 1 et 3 s
   for (byte a = 0; a < 32; a++)
     p.seuilAlarme[a] = constrain(p.seuilAlarme[a], seuilMiniInstrument(a), seuilMaxiInstrument(a));
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = p.etatRelais[i] ? 1 : 0;
@@ -111,7 +106,7 @@ void convertirParamsV28(const LegacyParamsV28 &ancien, Params &nouveau) {
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV28));
   nouveau.delaiSilence = 1;
   nouveau.masqueFonctions = 0x00000FFF;   // Les 12 fonctions historiques
-  nouveau.clicMs = 8;  nouveau.miLong = 15;  nouveau.tresLong = 30;
+  nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
   etendreParams12vers32(nouveau, ancien.seuilAlarme, ancien.alarmesMasque, ancien.seuilBasMasque);
   nouveau.alarmesMasque &= 0x0FFF;   // Seules les 12 anciennes fonctions existaient
   nouveau.seuilBasMasque &= 0x0FFF;
@@ -136,7 +131,7 @@ void convertirParamsV26(const LegacyParamsV26 &ancien, Params &nouveau) {
   nouveau.seuilBasMasque &= 0x0FFF;
   nouveau.delaiSilence = 1;
   nouveau.masqueFonctions = 0x00000FFF;   // Les 12 fonctions historiques
-  nouveau.clicMs = 8;  nouveau.miLong = 15;  nouveau.tresLong = 30;
+  nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
   normaliserParams(nouveau);
 }
 
@@ -154,7 +149,7 @@ void convertirParamsV29(const LegacyParamsV29 &ancien, Params &nouveau) {
   nouveau.veille = ancien.veille;
   nouveau.delaiSilence = ancien.delaiSilence;
   nouveau.masqueFonctions = 0x00000FFF;   // Les 12 fonctions historiques
-  nouveau.clicMs = 8;  nouveau.miLong = 15;  nouveau.tresLong = 30;
+  nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
   memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
   etendreParams12vers32(nouveau, ancien.seuilAlarme, ancien.alarmesMasque, ancien.seuilBasMasque);
   nouveau.alarmesMasque &= 0x0FFF;
@@ -168,7 +163,7 @@ void convertirParamsV30(const LegacyParamsV30 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV30));
   nouveau.masqueFonctions = 0x00000FFF;
-  nouveau.clicMs = 8;  nouveau.miLong = 15;  nouveau.tresLong = 30;
+  nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
   normaliserParams(nouveau);
 }
 

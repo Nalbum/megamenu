@@ -195,9 +195,10 @@ const char P_VEILLEE[] PROGMEM = "Veille";
 const char P_LEDON[]   PROGMEM = "LED allumee";
 const char P_LEDF[]    PROGMEM = "LED force";
 const char P_COUPER[]  PROGMEM = "Couper ecran";
-const char P_VC[]      PROGMEM = "Volume clic";
-const char P_VA[]      PROGMEM = "Volume alarme";
-const char P_SONC[]    PROGMEM = "Son clic";
+const char P_VC[]      PROGMEM = "Volume clic (1-10)";
+const char P_VA[]      PROGMEM = "Volume alarme (1-10)";
+const char P_SONC[]    PROGMEM = "Clic sur action";
+const char P_BCLIC[]   PROGMEM = "Duree du bip (ms)";
 const char P_REGL_E[]  PROGMEM = "Ecran";
 const char P_REGL_S[]  PROGMEM = "Son";
 const char P_REGL_H[]  PROGMEM = "Horloge";
@@ -306,22 +307,22 @@ MENU(mEcran, TT_ECRAN,
   ACTION(P_COUPER, couperEcran)
 );
 MENU(mSon, TT_SON,
-  NOMBRE(P_VC,   basic.volumeClic,   0, 10, 1),
-  NOMBRE(P_VA,   basic.volumeAlarme, 0, 10, 1),
+  NOMBRE(P_VC,   basic.volumeClic,   1, 10, 1),
+  NOMBRE(P_VA,   basic.volumeAlarme, 1, 10, 1),
+  NOMBRE(P_BCLIC, basic.clicMs,      1, 60, 1),
   BASCULE(P_SONC, basic.sonClic)
 );
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
 // vivent dans le profil : on vise basic (adresse statique, obligatoire en
 // PROGMEM) et valeurItem() rebascule tout seul vers MEM 1/2 a l'affichage.
-// v62 : la ligne "Mi-long" est supprimee (remplacee par le double-clic, dont
-// la fenetre est une constante du .ino) ; le champ miLong reste dans Params
-// pour ne pas changer le format EEPROM v31.
+// v62 : sous-menus SON et BOUTON reorganises. SON = tout ce qui s'entend
+// (volumes mini 1 : pour couper un son il y a une option dediee). BOUTON =
+// les durees de comportement. La valeur du delai accueil est stockee en
+// x0,1 s (10..30) mais AFFICHEE en secondes grace au diviseur (NOMBRED).
 const char TT_BOUTON[] PROGMEM = "BOUTON";
-const char P_BCLIC[]   PROGMEM = "Son clic (ms)";
-const char P_TLONG[]   PROGMEM = "Accueil (x0,1s)";
+const char P_TLONG[]   PROGMEM = "Retour accueil (sec)";
 MENU(mBouton, TT_BOUTON,
-  NOMBRE(P_BCLIC, basic.clicMs,   1, 60, 1),
-  NOMBRE(P_TLONG, basic.tresLong, 10, 90, 1)
+  NOMBRED(P_TLONG, basic.tresLong, 10, 30, 1, 10)
 );
 MENU(mReglages, TT_REGL,
   SOUS(P_REGL_E, mEcran), SOUS(P_REGL_S, mSon), SOUS(P_REGL_H, mHorloge),
@@ -457,11 +458,9 @@ void retourAccueil() {
   dessinerMenu();
 }
 
-void preparerVeille() {
-  fermerEcrans();
-  page = PAGE_ACCUEIL;
-  dessinerAccueil();
-}
+// v62 : preparerVeille() SUPPRIME. La mise en veille ne fait plus qu'une
+// chose : eteindre le retroeclairage (ecranNoir = true, dans le .ino).
+// Aucune navigation, aucun dessin, rien ne se fige en arriere-plan.
 
 void couperEcran() { veilleDemandee = true; }
 void demanderReset1() { confirmation = CONF_RESET1; confirmSelection = 0; }
@@ -551,14 +550,9 @@ void actionClic() {
     return;
   }
 
-  if (popupAlarmeVisible()) {                 // clic sur la popup = page ALERTES
-    popupMemoire = false;
-    pendingAction = PENDING_AUCUN;
-    fermerEcrans();
-    page = PAGE_ALERTES;
-    dessinerMenu();
-    return;
-  }
+  // v62 : la popup d'alarme est un pur REPERE VISUEL par-dessus tout : aucun
+  // clic ne la concerne. Le seul moyen de couper le son est le CLIC LONG,
+  // gere dans le .ino. Le clic traverse et agit sur la page du dessous.
 
   if (popupMemoire) {
     byte memoire = 1 + popupMemoireSelection;
@@ -954,6 +948,7 @@ void actionTourner(int crans) {
     }
     int anciennePage = page;
     page = ((page + crans) % NB_PAGES + NB_PAGES) % NB_PAGES;
+    if (page != anciennePage) flashBadge();   // v62 : feedback sur le badge
     if (anciennePage == PAGE_ALARMES || page == PAGE_ALARMES) {
       alarmeMenuOuvert = false;
       editionAlarme = false;
@@ -1047,18 +1042,25 @@ void ligneStandard(int x, int y, int w, int h, const char* texte, bool sel, bool
   }
 }
 
+// v62 : feedback de reception encodeur/clic sur le badge de page. Le badge
+// passe en VIOLET (fond inverse du vert habituel) pendant 400 ms.
+unsigned long tFlashBadge = 0;
+void flashBadge() { tFlashBadge = millis(); }
+static bool badgeEnFlash() { return (millis() - tFlashBadge) < 400; }
+
 void dessinerBadgeMemoire() {
   tft.setFont(NULL);
   const uint16_t vertPages = 0x3666;
+  const uint16_t violet  = 0x781F;
   // v61 : le numero de page est TOUT A GAUCHE, avant le logo et le titre,
   // et un peu plus grand (texte taille 2).
-  tft.fillRect(3, 5, 24, 22, vertPages);
+  uint16_t fondPage = badgeEnFlash() ? violet : vertPages;   // v62 : flash
+  tft.fillRect(3, 5, 24, 22, fondPage);
   tft.drawRect(3, 5, 24, 22, 0xD6BF);
   tft.setTextSize(2);
-  tft.setTextColor(0xFFFF, vertPages);
+  tft.setTextColor(0xFFFF, fondPage);
   tft.setCursor(9, 9);
   tft.print(page + 1);
-  const uint16_t violet = 0x781F;
   tft.fillRect(223, 7, 16, 18, violet);
   tft.drawRect(223, 7, 16, 18, 0xD6BF);
   tft.setTextSize(1);
@@ -1741,7 +1743,7 @@ void dessinerPageAlertes() {
       tft.print(F("+")); tft.print(nb - 5); tft.print(F(" AUTRE(S)"));
     }
   }
-  dessinerAide(F("Tourner: pages | 2xCLIC: son | 3s: accueil"));
+  dessinerAide(F("Tourner: pages | 2xCLIC: alertes | CLIC LONG: accueil"));
 }
 
 void majPageAlertes() {
@@ -2195,7 +2197,11 @@ void dessinerLigne(int i) {
       active = (*val != 0);
       strcpy(valeur, active ? "ON" : "OFF");
     } else if (it.type == T_NOMBRE) {
-      snprintf(valeur, sizeof(valeur), "%d", *val);
+      if (it.divi > 1) {   // v62 : affichage humain, ex 15/10 -> "1,5"
+        snprintf(valeur, sizeof(valeur), "%d,%d", *val / it.divi, *val % it.divi);
+      } else {
+        snprintf(valeur, sizeof(valeur), "%d", *val);
+      }
     } else if (it.type == T_CHOIX) {
       int index = *val - it.mini;
       if (index >= 0 && index <= it.maxi - it.mini) {
@@ -2296,7 +2302,7 @@ void dessinerCorpsMenu() {
   int fin = min(nbM, debut + 4);
   tft.fillRect(0, 38, 240, 191, C_NUIT);
   for (int i = debut; i <= fin; i++) dessinerLigne(i);
-  dessinerAide(F("COURT:VALIDER | 2xCLIC:RETOUR | 3s:ACCUEIL"));
+  dessinerAide(F("COURT:VALIDER | 2xCLIC:RETOUR | LONG:ACCUEIL"));
 }
 
 void dessinerIconePage(int x, int y, uint16_t c) {
@@ -2630,6 +2636,13 @@ void majTextesDefilants() {
   if (page == PAGE_ALERTES && !profondeur) return;
   if (popupAlarmeVisible()) return;
   appliquerPaletteActive();
+
+  // v62 : pendant le flash du badge page (400 ms), on le redessine ici toutes
+  // les 200 ms, puis une derniere fois pour rendre son fond vert au badge.
+  static bool badgeEtaitFlash = false;
+  bool badgeFlash = badgeEnFlash();
+  if (badgeFlash || badgeEtaitFlash) dessinerBadgeMemoire();
+  badgeEtaitFlash = badgeFlash;
 
   // v61b : le titre du bandeau DEFILE (rafraichi toutes les 200 ms) sur les
   // pages a entete, pour ne plus jamais chevaucher triangle ni badge.

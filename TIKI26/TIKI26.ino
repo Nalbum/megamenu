@@ -257,36 +257,46 @@ void loop() {
 
   if (btn || cr) {
     tGeste = millis();
-    if (btn == 3) {                                 // APPUI 3 S (sans relacher)
+    if (btn == 3) {                                 // CLIC LONG (seuil reglable 1-3 s)
+      // v62 : comportement UNIQUE et identique partout. S'il y a une ou
+      // plusieurs alertes : silence 2 min (reglage delaiSilence) + page
+      // ALERTES. Sinon : retour a la page principale (ACCUEIL).
+      // C'est desormais le SEUL moyen de couper le son d'alarme.
       ecranNoir = false;
-      bip(150, max(courant->volumeAlarme, 6), 900); // Bip grave : accueil force
+      bip(150, max(courant->volumeAlarme, 6), 900); // Bip grave de confirmation
       fermerEcrans();
-      page = PAGE_ACCUEIL;                          // Retour OBLIGATOIRE accueil
+      if (causeAlarme()) {
+        silenceAlarmeJusquaNouvelle = true;         // Silence (pas un basculement)
+        finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
+        alarmeAcquitee = true;
+        page = PAGE_ALERTES;
+      } else {
+        page = PAGE_ACCUEIL;
+      }
       dessinerMenu();
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
-    } else if (btn == 2) {                          // DOUBLE-CLIC (ex mi-long)
-      // Bip de confirmation, proportionnel a la duree de clic reglee
+    } else if (btn == 2) {                          // DOUBLE-CLIC
+      // v62 : remonte TOUJOURS d'un seul cran. Depuis le haut d'une page
+      // principale (profondeur 0), va a la page ALERTES EN COURS.
       bip(max(courant->clicMs * 3, 30), max(courant->volumeClic, 2), 1500);
-      bool surAlertes = (!profondeur && page == PAGE_ALERTES);
-      if (popupAlarmeVisible() && !surAlertes) {
-        basculerSilenceAlarme();                    // Popup : couper/remettre le son
+      if (profondeur > 1) {
+        profondeur--;                               // Menus : retour au niveau
         dessinerMenu();
-      } else if (surAlertes) {
-        basculerSilenceAlarme();                    // Page ALERTES : couper le son
-        dessinerPageAlertes();
-      } else if (!profondeur && (page == PAGE_ACCUEIL || page == PAGE_ALARMES)) {
+      } else if (profondeur == 1) {
+        profondeur = 0;                             // 1er niveau : page principale
+        dessinerMenu();
+      } else if (page != PAGE_ALERTES) {
         fermerEcrans();
-        page = PAGE_ALERTES;                        // Pages ACCUEIL/ALARMES -> ALERTES
-        dessinerMenu();
-      } else if (profondeur > 0) {
-        if (profondeur > 1) profondeur--;           // Menus : retour au niveau
-        else profondeur = 0;                        // 1er niveau : page principale
+        page = PAGE_ALERTES;                        // Haut de page -> ALERTES
         dessinerMenu();
       }
     } else {
-      if (btn == 1) actionClic();
+      if (btn == 1) {
+        if (!profondeur) flashBadge();              // v62 : feedback badge page
+        actionClic();
+      }
       else if (cr) actionTourner(cr);
       // v61 : clic bref et REGLABLE (duree en ms dans le profil)
       if (courant->sonClic && !causeAlarme())
@@ -296,7 +306,6 @@ void loop() {
 
   if (veilleDemandee) {
     veilleDemandee = false;
-    preparerVeille();
     ecranNoir = true;          // Veille = retroeclairage coupe, RIEN d'autre
     popupEtaitVisible = false;
   }
@@ -368,7 +377,6 @@ void loop() {
 
   // Veille automatique : retroeclairage seulement, le fond continue de tourner
   if (!ecranNoir && millis() - tGeste > MS_VEILLE[constrain(courant->veille, 0, 3)]) {
-    preparerVeille();
     ecranNoir = true;
     popupEtaitVisible = false;
   }

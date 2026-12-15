@@ -56,6 +56,7 @@ struct Item {
   const Menu* sous;
   void (*action)();
   const char* const* noms;
+  byte divi;                  // v62 : diviseur d'affichage (10 -> "1,5") ; 0 = brut
 };
 struct Menu {
   const char* titre;
@@ -67,6 +68,9 @@ struct Menu {
 #define BASCULE(n,v)      {T_BASCULE, n, &v, 0, 1, 1, 0, 0, 0, 0, 0}
 #define REL(n,r)          BASCULE(n, relaisInternes[r])
 #define NOMBRE(n,v,a,b,p) {T_NOMBRE, n, &v, a, b, p, 0, 0, 0, 0, 0}
+// v62 : NOMBRE avec diviseur d'affichage (d). Ex : valeur 15, d=10 -> "1,5".
+// Les autres macros laissent ce champ a 0 (initialisation partielle C).
+#define NOMBRED(n,v,a,b,p,d) {T_NOMBRE, n, &v, a, b, p, 0, 0, 0, 0, 0, d}
 #define INFO(n,v,un,dec)  {T_INFO, n, 0, 0, 0, dec, &v, un, 0, 0, 0}
 #define CHOIX(n,v,l)      {T_CHOIX, n, &v, 0, (int)(sizeof(l)/sizeof(*l))-1, 1, 0, 0, 0, 0, l}
 #define ACTION(n,f)       {T_ACTION, n, 0, 0, 0, 0, 0, 0, 0, f, 0}
@@ -147,8 +151,9 @@ extern char journalMessage[32];
 
 // ---- NAVIGATION --------------------------------------------------------------
 void fermerEcrans();
+void flashBadge();                        // v62 : feedback visuel sur le badge page
+extern unsigned long tFlashBadge;
 void retourAccueil();
-void preparerVeille();
 void couperEcran();
 void ouvrirPopupMemoire(int ligne);
 void switcherVersMemoire(byte n);
