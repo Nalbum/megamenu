@@ -1076,94 +1076,100 @@ void dessinerBadgeMemoire() {
   tft.setFont(NULL);
   const uint16_t vertPages = 0x3666;
   const uint16_t violet  = 0x781F;
-  // v61 : le numero de page est TOUT A GAUCHE, avant le logo et le titre,
-  // et un peu plus grand (texte taille 2).
+  // v64 : les 3 carrés d'indication font TOUS 26x26, alignés sur la barre
+  // (0..32) avec 3 px de marge : badge page a gauche, carré alarme puis
+  // badge mémoire a droite.
   // v63 : bouton MAINTENU -> le badge clignote violet/noir (retour visuel de
   // la pression longue, avant le declenchement a 1,5-3 s).
   uint16_t fondPage;
   if (boutonPresse)  fondPage = ((millis() / 150) % 2) ? violet : 0x0000;
   else               fondPage = badgeEnFlash() ? violet : vertPages;
-  tft.fillRect(3, 5, 24, 22, fondPage);
-  tft.drawRect(3, 5, 24, 22, 0xD6BF);
+  tft.fillRect(3, 3, 26, 26, fondPage);
+  tft.drawRect(3, 3, 26, 26, 0xD6BF);
   tft.setTextSize(2);
   tft.setTextColor(0xFFFF, fondPage);
-  tft.setCursor(9, 9);
+  tft.setCursor(10, 8);
   tft.print(page + 1);
-  tft.fillRect(223, 7, 16, 18, violet);
-  tft.drawRect(223, 7, 16, 18, 0xD6BF);
-  tft.setTextSize(1);
-  tft.setTextColor(0xFFFF, violet);
-  tft.setCursor(228, 13);
-  tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
   dessinerTriangleAlerte();
+  tft.fillRect(211, 3, 26, 26, violet);
+  tft.drawRect(211, 3, 26, 26, 0xD6BF);
+  tft.setTextSize(2);
+  tft.setTextColor(0xFFFF, violet);
+  tft.setCursor(218, 8);
+  tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
 }
 
+// v64 : le carré d'alarme affiche maintenant une LETTRE : A (fond VERT) quand
+// l'alarme generale est activee, R (fond ROUGE) quand elle est desactivee.
+// Une alerte en cours ajoute un petit triangle rouge dans le coin bas droit ;
+// le silence (son coupe) garde la grande diagonale noire.
 void dessinerTriangleAlerte() {
-  tft.fillRect(187, 7, 16, 18, C_PANNEAU);
-  tft.drawRect(187, 7, 16, 18, 0xD6BF);
+  bool actives = courant->alarmesActives;
+  tft.fillRect(182, 3, 26, 26, actives ? C_VERT : C_ROUGE);
+  tft.drawRect(182, 3, 26, 26, 0xD6BF);
+  tft.setTextSize(2);
+  tft.setTextColor(actives ? 0x0000 : 0xFFFF, actives ? C_VERT : C_ROUGE);
+  tft.setCursor(189, 8);
+  tft.print(actives ? 'A' : 'R');
   if (alerteQuelconque())
-    tft.fillTriangle(195, 10, 189, 21, 201, 21, C_ROUGE);
-  tft.fillRect(187, 26, 16, 3, courant->alarmesActives ? C_VERT : C_ROUGE);
+    tft.fillTriangle(206, 17, 196, 27, 206, 27, C_ROUGE);
   if (silenceAlarmeJusquaNouvelle) {
-    tft.drawLine(186, 26, 204, 6, 0x0000);
-    tft.drawLine(186, 27, 204, 7, 0x0000);
+    tft.drawLine(181, 30, 209, 2, 0x0000);
+    tft.drawLine(181, 31, 209, 3, 0x0000);
   }
 }
 
 void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint16_t coulIcone) {
-  char tb[18];                       // Copie du titre depuis la FLASH
-  strncpy_P(tb, titre, sizeof(tb) - 1);
-  tb[sizeof(tb) - 1] = 0;
-  tft.fillRect(0, 0, 240, 36, C_PANNEAU);
-  tft.fillRect(0, 35, 240, 2, C_TURQ);
-  if (icone) icone(30, 4, coulIcone);   // v61 : decalé, le badge page est a gauche
-  // v61b : le titre DEFILE entre le logo et le signal d'alarme (plus de
-  // superposition avec le triangle et le badge memoire a droite).
-  dessinerTitreDefilant(62, 10, 120, tb, C_BLANC, C_PANNEAU);
+  // v64 : barre unifiee, identique sur TOUTES les pages (accueil compris).
+  // Reduite a 32 px + ligne d'accent : les 3 carres de 26x26 viennent
+  // s'y encarter avec 3 px de marge en haut, a gauche et a droite.
+  tft.fillRect(0, 0, 240, 32, C_PANNEAU);
+  tft.fillRect(0, 32, 240, 2, C_TURQ);
+  if (icone) icone(33, 3, coulIcone);
   dessinerBadgeMemoire();
+  dessinerTitreBandeau(titre);
 }
 
-// Titre de bandeau en taille 2 : meme logique que dessinerTexteDefilant mais
-// avec des caracteres de 12 px. Zone : de x jusqu'a x+largeurMax.
-void dessinerTitreDefilant(int x, int y, byte largeurMax, const char* texte,
-                           uint16_t coul, uint16_t fond) {
-  // v61c : on memorise le titre en cours. Un NOUVEAU titre remet le chronometre
-  // a zero : il s'affiche donc TOUJOURS complet d'abord (2 s de pause a gauche),
-  // puis il defile, puis une nouvelle pause reprend a texte complet. Avant,
-  // l'offset dependait de millis() seul : chaque apparition reprenait a une
-  // phase aleatoire, souvent une zone vide.
-  static char dernier[22] = "";
-  static unsigned long t0 = 0;
-  tft.setTextSize(2);
-  tft.setTextColor(coul, fond);
-  int longueur = (int)strlen(texte);
-  int largeurTexte = longueur * 12;
-  if (largeurTexte <= (int)largeurMax) {
-    tft.setCursor(x, y);
-    tft.print(texte);
-    return;
+// Titre du bandeau en taille 1 (PLUS de scrolling : les noms tiennent tous).
+// Au-dessus, l'heure en tout petit. Quand on est "tout en haut" de la page
+// (profondeur 0), le titre est SURLIGNE : la rotation fait alors defiler les
+// pages. Des qu'on entre dans un sous-menu, le titre redevient normal.
+void dessinerTitreBandeau(const char* titre) {
+  char tb[18];
+  strncpy_P(tb, titre, sizeof(tb) - 1);
+  tb[sizeof(tb) - 1] = 0;
+  bool selTitre = (profondeur == 0 && !alarmeMenuOuvert);
+  tft.fillRect(62, 3, 44, 12, C_PANNEAU);          // zone heure uniquement
+  tft.fillRect(62, 15, 116, 15, C_PANNEAU);        // zone titre
+  tft.setTextSize(1);
+  tft.setTextColor(C_MENTHE, C_PANNEAU);
+  tft.setCursor(64, 5);
+  char hb[8];
+  snprintf(hb, sizeof(hb), "%02d:%02d", d.heure, d.minute);
+  tft.print(hb);
+  int w = (int)strlen(tb) * 6;
+  if (selTitre) {
+    tft.fillRect(62, 16, w + 6, 13, C_SELECT);
+    tft.drawRect(62, 16, w + 6, 13, C_JAUNE);
+    tft.setTextColor(C_SEL_TXT, C_SELECT);
+    tft.setCursor(65, 19);
+  } else {
+    tft.setTextColor(C_BLANC, C_PANNEAU);
+    tft.setCursor(64, 19);
   }
-  if (strcmp(texte, dernier) != 0) {
-    strncpy(dernier, texte, sizeof(dernier) - 1);
-    dernier[sizeof(dernier) - 1] = 0;
-    t0 = millis();
-  }
-  const unsigned long PAUSE = 2000UL;              // Texte complet visible 2 s
-  int cycle = largeurTexte + (int)largeurMax;      // Course complete du defilement
-  unsigned long periode = (unsigned long)cycle + PAUSE;
-  unsigned long e = (millis() - t0) % periode;
-  int offset = (e < PAUSE) ? 0 : (int)(e - PAUSE);
-  tft.fillRect(x, y - 2, largeurMax, 18, fond);
-  int fin = x + (int)largeurMax;
-  for (int passage = 0; passage < 2; passage++) {
-    int base = (passage == 0) ? x - offset : x - offset + cycle;
-    for (int c = 0; c < longueur; c++) {
-      int cx = base + c * 12;
-      if (cx + 12 <= x || cx >= fin) continue;
-      tft.setCursor(cx, y);
-      tft.print(texte[c]);
-    }
-  }
+  tft.print(tb);
+}
+
+// v64 : titre a afficher dans le bandeau selon la page / la profondeur.
+const char* titreBandeauCourant() {
+  if (profondeur) return (const char*)pgm_read_word(&menuActuel()->titre);
+  if (page == PAGE_ALARMES)  return TT_ALARMES;
+  if (page == PAGE_ALERTES)  return TT_ALERTES;
+  if (page == PAGE_INFOS)    return TT_INFOS;
+  if (page == PAGE_JOURNAL)  return TT_JOURNAL;
+  const Menu* mp = (const Menu*)pgm_read_word(&PAGES[page]);
+  if (mp) return (const char*)pgm_read_word(&mp->titre);
+  return T_PACCUEIL;
 }
 
 void dessinerVague(int y, uint16_t couleur) {
@@ -1343,22 +1349,17 @@ void dessinerPopupSiVisible() {
 //  SECTION PAGE ACCUEIL
 // ===========================================================================
 void dessinerBateau() {
-  tft.fillRect(0, 0, 240, 52, C_NUIT);
+  // v64 : l'ACCUEIL utilise la MEME barre standard que toutes les pages
+  // (numero de page, icone, heure, titre surligne, carres alarme/memoire).
+  tft.fillRect(0, 34, 240, 18, C_NUIT);
   tft.fillRect(0, 51, 240, 1, C_TURQ);
-  // v61 : numero de page a gauche (badge), puis le titre, puis le logo
-  // A DROITE du texte TIKI 26.
-  tft.setTextSize(2);
-  tft.setTextColor(C_BLANC, C_NUIT);
-  tft.setCursor(32, 12);
-  tft.print(F("TIKI 26"));
-  dessinerLogoTiki(122, 8);
+  dessinerBandeau(T_PACCUEIL, dessinerIconeGauge, C_MENTHE);
   tft.setTextSize(1);
   tft.setTextColor(C_MENTHE, C_NUIT);
-  tft.setCursor(33, 37);
-  char b[16];
-  snprintf(b, sizeof(b), "%02d:%02d  %02d/%02d", d.heure, d.minute, d.jour, d.mois);
+  tft.setCursor(33, 38);
+  char b[14];
+  snprintf(b, sizeof(b), "%02d/%02d/%04d", d.jour, d.mois, d.annee);
   tft.print(b);
-  dessinerBadgeMemoire();
   dessinerVague(56, C_TURQ);
 }
 
@@ -1815,6 +1816,12 @@ void dessinerPageAlertes() {
     tft.setTextColor(C_VERT, C_NUIT);
     tft.setCursor(76, 88);
     tft.print(F("TOUT VA BIEN"));
+    // v64 : on precise sous "TOUT VA BIEN" si l'alarme generale est
+    // activee (son pret a sonner) ou desactivee (surveillance seule).
+    tft.setTextSize(1);
+    tft.setTextColor(courant->alarmesActives ? C_MENTHE : C_ROUGE, C_NUIT);
+    tft.setCursor(76, 108);
+    tft.print(courant->alarmesActives ? F("ALARME ACTIVEE") : F("ALARME DESACTIVEE"));
     memset(empreintesAlertes, 0, sizeof(empreintesAlertes));
   } else {
     byte affichees = min(nb, (byte)3);
@@ -1840,6 +1847,18 @@ void majPageAlertes() {
   byte liste[33];
   byte nb = alertesListe(liste);
   majCompteurPageAlertes();
+  // v64 : la ligne "ALARME ACTIVEE / DESACTIVEE" suit le reglage en direct.
+  if (nb == 0) {
+    static int8_t dernierEtatAlarme = -2;
+    if ((int8_t)courant->alarmesActives != dernierEtatAlarme) {
+      dernierEtatAlarme = courant->alarmesActives;
+      tft.fillRect(76, 106, 110, 10, C_NUIT);
+      tft.setTextSize(1);
+      tft.setTextColor(courant->alarmesActives ? C_MENTHE : C_ROUGE, C_NUIT);
+      tft.setCursor(76, 108);
+      tft.print(courant->alarmesActives ? F("ALARME ACTIVEE") : F("ALARME DESACTIVEE"));
+    }
+  }
   byte affichees = min(nb, (byte)3);
   for (byte k = 0; k < 3; k++) {
     if (k >= affichees) { empreintesAlertes[k] = 0; continue; }
@@ -1867,13 +1886,15 @@ void majPageAlertes() {
 void dessinerCompteurAlarmes() {
   uint16_t masque = (uint16_t)causeAlarme();
   byte nb = compterBits(masque);
-  tft.fillRect(36, 24, 150, 10, C_PANNEAU);
+  // v64 : la barre fait 32 px ; ce compteur se dessine dans la zone libre
+  // du bandeau, a droite du titre (le titre "ALARMES" s'arrete a x=106).
+  tft.fillRect(108, 3, 70, 12, C_PANNEAU);
   tft.setTextSize(1);
   tft.setTextColor(nb ? C_ROUGE : (courant->alarmesActives ? C_MENTHE : C_ROSE), C_PANNEAU);
-  tft.setCursor(36, 25);
-  if (!courant->alarmesActives)      tft.print(F("ALARME DESACTIVEE"));
-  else if (nb) { tft.print(nb); tft.print(F(" ALERTE(S) EN COURS")); }
-  else                               tft.print(F("SURVEILLANCE ACTIVE"));
+  tft.setCursor(110, 6);
+  if (!courant->alarmesActives)      tft.print(F("DESACTIVEE"));
+  else if (nb) { tft.print(nb); tft.print(F(" ALERTE(S)")); }
+  else                               tft.print(F("VEILLE"));
 }
 
 void majSyntheseAlarmes() {
@@ -2588,26 +2609,23 @@ void majTextesDefilants() {
   if (badgeFlash || badgeEtaitFlash) { appliquerPaletteActive(); dessinerBadgeMemoire(); }
   badgeEtaitFlash = badgeFlash;
 
+  // v64 : PLUS de scrolling de titre. Le bandeau est statique : on ne le
+  // rafraichit que si la minute a change (heure) ou si l'etat de selection
+  // du titre a change (entree/sortie de sous-menu). Ce bloc passe avant les
+  // retours precoces : le bandeau vit aussi sous la popup et sur ALERTES.
+  static byte derniereMinute = 0xFF;
+  static bool dernierSelTitre = false;
+  bool selTitre = (profondeur == 0 && !alarmeMenuOuvert);
+  if (d.minute != derniereMinute || selTitre != dernierSelTitre) {
+    derniereMinute = d.minute;
+    dernierSelTitre = selTitre;
+    appliquerPaletteActive();
+    dessinerTitreBandeau(titreBandeauCourant());
+  }
+
   if (page == PAGE_ALERTES && !profondeur) return;
   if (popupAlarmeVisible()) return;
   appliquerPaletteActive();
-
-  // v61b : le titre du bandeau DEFILE (rafraichi toutes les 200 ms) sur les
-  // pages a entete, pour ne plus jamais chevaucher triangle ni badge.
-  bool pageBandeau = profondeur || page == PAGE_ALARMES || page == PAGE_INFOS
-                     || page == PAGE_JOURNAL
-                     || (page != PAGE_ACCUEIL && (const Menu*)pgm_read_word(&PAGES[page]) != 0);
-  if (pageBandeau) {
-    const char* tPtr;
-    if (page == PAGE_ALARMES && !profondeur)      tPtr = TT_ALARMES;
-    else if (page == PAGE_INFOS && !profondeur)   tPtr = TT_INFOS;
-    else if (page == PAGE_JOURNAL && !profondeur) tPtr = TT_JOURNAL;
-    else tPtr = (const char*)pgm_read_word(&menuActuel()->titre);
-    char tb[18];
-    strncpy_P(tb, tPtr, sizeof(tb) - 1);
-    tb[sizeof(tb) - 1] = 0;
-    dessinerTitreDefilant(62, 10, 120, tb, C_BLANC, C_PANNEAU);
-  }
 
   if (!profondeur && page == PAGE_ACCUEIL) {
     if (alerteNonAffichee()) return;
