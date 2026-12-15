@@ -105,6 +105,7 @@ int page = PAGE_ACCUEIL;
 int profondeur = 0;
 const Menu* pile[5];
 byte idx[5];
+byte debutFenetre[5] = {0, 0, 0, 0, 0};   // Debut de la fenetre visible, par niveau
 bool edition = false;
 bool ecranNoir = false;
 bool veilleDemandee = false;
@@ -333,6 +334,7 @@ void fermerEcrans() {
   popupMemoire = false;
   pendingAction = PENDING_AUCUN;
   profondeur = 0;
+  for (byte k = 0; k < 5; k++) debutFenetre[k] = 0;   // Fenetres remises en haut
   pagePicker = false;
   homePicker = false;
   pageAlertes = false;
@@ -485,6 +487,7 @@ void actionClic() {
     } else {
       profondeur = 0;
     }
+    debutFenetre[0] = 0;
     edition = false;
     dessinerMenu();
     return;
@@ -603,6 +606,7 @@ void actionClic() {
     if (page == PAGE_INFOS) { pageSpecialActive = true; dessinerInfos(); return; }
     if (page == PAGE_JOURNAL) { actionJournal(); return; }
     pile[0] = PAGES[page]; idx[0] = 0; profondeur = 1;
+    debutFenetre[0] = 0;
     dessinerMenu();
     return;
   }
@@ -652,6 +656,7 @@ void actionClic() {
       pile[profondeur] = it.sous;
       idx[profondeur] = 0;
       profondeur++;
+      debutFenetre[profondeur - 1] = 0;   // Nouveau niveau : fenetre en haut
       dessinerMenu();
     }
     else if (it.type == T_BASCULE) {
@@ -829,15 +834,34 @@ void actionTourner(int crans) {
     dessinerLigne(l);
   } else {
     int ancienneSelection = l;
-    int ancienDebut = (ancienneSelection > 4) ? ancienneSelection - 4 : 0;
+    byte fenetre = debutFenetre[profondeur - 1];   // Debut de fenetre actuel
     l += crans;
     if (l < 0) l = maxL;
     if (l > maxL) l = 0;
     idx[profondeur - 1] = l;
-    int nouveauDebut = (l > 4) ? l - 4 : 0;
-    if (ancienDebut != nouveauDebut) {
+
+    // Nouvelle regle de fenetre (identique pour toutes les listes) :
+    //  - stable tant que la selection reste dedans ;
+    //  - depassement par le bas : SAUT de page, selection arrive EN HAUT
+    //    (si on etait sur la derniere ligne), sinon la fenetre suit ;
+    //  - depassement par le haut : la fenetre remonte de 5, selection EN BAS.
+    int nouveauDebut = fenetre;
+    if (l != ancienneSelection) {
+      if (l > fenetre + 4) {
+        nouveauDebut = (crans > 0 && ancienneSelection == fenetre + 4) ? l : l - 4;
+      } else if (l < fenetre) {
+        nouveauDebut = (l > 4) ? l - 4 : 0;
+      }
+    }
+    debutFenetre[profondeur - 1] = nouveauDebut;
+
+    if (nouveauDebut != fenetre) {
       int fin = min(maxL, nouveauDebut + 4);
       for (int i = nouveauDebut; i <= fin; i++) dessinerLigne(i);
+      if (fin - nouveauDebut < 4) {               // Fin de liste : fenetre raccourcie
+        tft.fillRect(0, 43 + (fin - nouveauDebut + 1) * 38, 240,
+                     (4 - (fin - nouveauDebut)) * 38, C_NUIT);
+      }
     } else {
       dessinerLigne(ancienneSelection);
       dessinerLigne(l);
@@ -1688,15 +1712,16 @@ void dessinerLigneListeAlarme(byte ligne, int y) {
 }
 
 void assurerLigneVisibleAlarmes() {
-  if (alarmeInstrumentSelection < premiereLigneAlarmes)
-    premiereLigneAlarmes = alarmeInstrumentSelection;
-  while (true) {
-    int h = 0;
-    for (byte l = premiereLigneAlarmes; l <= alarmeInstrumentSelection; l++)
-      h += (l == 0) ? HAUT_LIGNE0 : HAUT_LIGNE;
-    if (h <= 182 || premiereLigneAlarmes >= alarmeInstrumentSelection) break;
-    premiereLigneAlarmes++;
+  // Saut de page, comme les menus : si la selection sort de la fenetre,
+  // la nouvelle fenetre commence SUR la selection (selection en haut).
+  if (alarmeInstrumentSelection < premiereLigneAlarmes) {
+    premiereLigneAlarmes = alarmeInstrumentSelection;     // Saut vers le haut
+    return;
   }
+  int h = 0;
+  for (byte l = premiereLigneAlarmes; l <= alarmeInstrumentSelection; l++)
+    h += (l == 0) ? HAUT_LIGNE0 : HAUT_LIGNE;
+  if (h > 182) premiereLigneAlarmes = alarmeInstrumentSelection;  // Saut vers le bas
 }
 
 void dessinerListeAlarmes() {
@@ -1886,7 +1911,7 @@ void dessinerLigne(int i) {
   appliquerPaletteActive();
   const Menu* m = menuActuel();
   int sel = profondeur ? idx[profondeur - 1] : -1;
-  int deb = (sel > 4) ? sel - 4 : 0;
+  int deb = profondeur ? debutFenetre[profondeur - 1] : 0;   // Fenetre stockee
   if (i < deb || i > deb + 4 || i > m->nb) return;
 
   const int y = 43 + (i - deb) * 38;
@@ -2004,8 +2029,8 @@ void dessinerCorpsMenu() {
   appliquerPaletteActive();
   const Menu* m = menuActuel();
   int sel = profondeur ? idx[profondeur - 1] : 0;
-  int debut = (sel > 4) ? sel - 4 : 0;
-  int fin = min((int)m->nb, debut + 5);
+  int debut = profondeur ? debutFenetre[profondeur - 1] : 0;
+  int fin = min((int)m->nb, debut + 4);
   tft.fillRect(0, 38, 240, 191, C_NUIT);
   for (int i = debut; i <= fin; i++) dessinerLigne(i);
   dessinerAide(F("TOURNER | VALIDER | APPUI LONG : ACCUEIL"));
@@ -2287,8 +2312,8 @@ void majTextesDefilants() {
   } else if (profondeur) {
     const Menu* m = menuActuel();
     int sel = idx[profondeur - 1];
-    int debut = (sel > 4) ? sel - 4 : 0;
-    int fin = min((int)m->nb, debut + 5);
+    int debut = debutFenetre[profondeur - 1];     // Fenetre stockee
+    int fin = min((int)m->nb, debut + 4);
     for (int i = debut; i <= fin; i++) {
       char nomBuf[14];
       if (i == (int)m->nb) strcpy_P(nomBuf, PSTR("< Retour"));
