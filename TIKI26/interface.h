@@ -151,7 +151,6 @@ byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente
 void fermerEcrans();
 void bip(int ms, int vol, int freq);      // Buzzer (implementation dans le .ino)
 void apercuSon(int8_t* val);              // v63 : ecoute immediate d'un reglage son
-void encadrerDureesSon(int8_t* modifiee); // v65 : clic < double-clic < clic long
 void flashBadge();                        // v62 : feedback visuel sur le badge page
 extern unsigned long tFlashBadge;
 extern bool boutonPresse;                 // v63 : bouton physique maintenu (blink badge)
@@ -170,6 +169,14 @@ bool modificationVerrouillee(const Item& it, int8_t* val);
 void chargerInstrumentsAccueil();
 void actionClic();
 void actionTourner(int crans);
+
+// ---- SONS : durees FIXES (v67, plus reglables dans le menu) -----------------
+// Hierarchie garantie par construction : clic < double-clic < clic long.
+// Pour changer les durees : une seule ligne a modifier ici.
+const int DUREE_BIP_CLIC   = 8;    // ms — bip du clic simple
+const int DUREE_BIP_DOUBLE = 25;   // ms — bip du double-clic
+const int DUREE_BIP_LONG   = 60;   // ms — bip de confirmation du clic long
+const int DUREE_BIP_ALARME = 80;   // ms — bip de l'alarme sonore
 
 // ---- DESSIN : primitives + popups -------------------------------------------
 void dessinerAide(const __FlashStringHelper* texte);

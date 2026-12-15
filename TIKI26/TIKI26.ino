@@ -279,7 +279,7 @@ void loop() {
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
       // C'est desormais le SEUL moyen de couper le son d'alarme.
       ecranNoir = false;
-      bip(courant->longDuree, max(courant->longVolume, 3), courant->longFreq * 100); // v63/v65 : reglable
+      bip(DUREE_BIP_LONG, max(courant->longVolume, 3), courant->longFreq * 100);              // v67 : duree fixe
       fermerEcrans();
       // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
       // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
@@ -300,7 +300,7 @@ void loop() {
       // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
       // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
-      bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);  // v63/v65 : reglable
+      bip(DUREE_BIP_DOUBLE, courant->dblVolume, courant->dblFreq * 100);        // v67 : duree fixe
       if (pagePicker) {                             // Deja dans le selecteur
         pagePicker = false;                         // -> on le ferme
         dessinerMenu();
@@ -320,7 +320,7 @@ void loop() {
       // v63 : le bip de clic est joue AVANT l'action, pour qu'un eventuel
       // APERCU sonore (reglages du son) soit entendu par-dessus.
       if (courant->sonClic && !causeAlarme())
-        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
+        bip(DUREE_BIP_CLIC, courant->volumeClic, courant->clicFreq * 100);
       if (btn == 1) {
         if (!profondeur) flashBadge();              // v62 : feedback badge page
         actionClic();
@@ -408,7 +408,7 @@ void loop() {
       && !alarmeAcquitee && millis() - tAlarme > 900) {
     tAlarme = tGeste = millis();
     ecranNoir = false;
-    bip(courant->alrmDuree, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v63 : reglable
+    bip(DUREE_BIP_ALARME, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v67
   }
 
   // Veille automatique : retroeclairage seulement, le fond continue de tourner

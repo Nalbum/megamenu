@@ -90,7 +90,9 @@ void normaliserParams(Params &p) {
   p.lumiere = constrain(p.lumiere, 1, 10);
   p.veille = constrain(p.veille, 0, 3);
   p.delaiSilence = constrain(p.delaiSilence, 0, 2);
-  p.masqueFonctions = p.masqueFonctions ? p.masqueFonctions : 0x00000FFF;
+  // v67 : 0 = aucune fonction (choix "TOUT DESACTIVER") est un etat VALIDE,
+  // on ne le remplace plus par les 12 fonctions historiques.
+  p.masqueFonctions = p.masqueFonctions;   // conserve tel quel
   p.clicMs = constrain(p.clicMs, 1, 60);
   p.tresLong = constrain(p.tresLong, 10, 30);   // v62 : clic long entre 1 et 3 s
   // v63 : sons par geste

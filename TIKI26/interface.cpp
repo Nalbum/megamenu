@@ -188,18 +188,16 @@ const char P_LEDF[]    PROGMEM = "LED force";
 const char P_COUPER[]  PROGMEM = "Couper ecran";
 // v63 : libelles du sous-menu SON, ranges par geste puis par nature.
 // Tonalite = centaines de Hz (affichee en kHz grace au diviseur NOMBRED).
-const char P_S_CD[]  PROGMEM = "Clic court : duree (ms)";
+// v67 : plus aucun reglage de duree (fixes dans interface.h). Deux reglages
+// par geste : la TONALITE puis la FORCE (volume).
 const char P_S_CF[]  PROGMEM = "Clic court : tonalite (kHz)";
-const char P_S_CV[]  PROGMEM = "Clic court : volume (1-10)";
-const char P_S_DD[]  PROGMEM = "Double-clic : duree (ms)";
+const char P_S_CV[]  PROGMEM = "Clic court : force (1-10)";
 const char P_S_DQ[]  PROGMEM = "Double-clic : tonalite (kHz)";
-const char P_S_DV[]  PROGMEM = "Double-clic : volume (1-10)";
-const char P_S_LD[]  PROGMEM = "Clic long : duree (ms)";
+const char P_S_DV[]  PROGMEM = "Double-clic : force (1-10)";
 const char P_S_LQ[]  PROGMEM = "Clic long : tonalite (kHz)";
-const char P_S_LV[]  PROGMEM = "Clic long : volume (1-10)";
-const char P_S_AD[]  PROGMEM = "Alarme : duree (ms)";
+const char P_S_LV[]  PROGMEM = "Clic long : force (1-10)";
 const char P_S_AQ[]  PROGMEM = "Alarme : tonalite (kHz)";
-const char P_S_AV[]  PROGMEM = "Alarme : volume (1-10)";
+const char P_S_AV[]  PROGMEM = "Alarme : force (1-10)";
 const char P_SONC[]  PROGMEM = "Clic sonore sur action";
 const char P_REGL_E[]  PROGMEM = "Ecran";
 const char P_REGL_S[]  PROGMEM = "Son";
@@ -314,18 +312,14 @@ MENU(mEcran, TT_ECRAN,
 // Tous ces reglages vivent dans le profil : compatibles MEM 1/2, sauvegarde
 // differee automatique (marquerDirty est appele par le moteur de menus).
 MENU(mSon, TT_SON,
-  NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
   NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
-  NOMBRE (P_S_CD, basic.clicMs,      1, 60, 1),
-  NOMBRE (P_S_DV, basic.dblVolume,   1, 10, 1),
+  NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
   NOMBRED(P_S_DQ, basic.dblFreq,     5, 40, 1, 10),
-  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 1),
-  NOMBRE (P_S_LV, basic.longVolume,  1, 10, 1),
+  NOMBRE (P_S_DV, basic.dblVolume,   1, 10, 1),
   NOMBRED(P_S_LQ, basic.longFreq,    5, 40, 1, 10),
-  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 1),
-  NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
+  NOMBRE (P_S_LV, basic.longVolume,  1, 10, 1),
   NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
-  NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 1),
+  NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
   BASCULE(P_SONC, basic.sonClic)
 );
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
@@ -554,41 +548,17 @@ void chargerInstrumentsAccueil() {
 // v63 : APERCU SONORE. Pendant qu'on regle un parametre du son (duree,
 // tonalite, volume), on rejoue immediatement le GESTE correspondant avec les
 // valeurs en cours : on entend le resultat sans attendre le vrai declencheur.
+// v67 : les durees etant fixes, l'apercu ne joue que tonalite + force du
+// reglage modifie. Les durees viennent des constantes DUREE_BIP_* (interface.h).
 void apercuSon(int8_t* val) {
-  if (val == &courant->clicMs || val == &courant->clicFreq || val == &courant->volumeClic)
-    bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
-  else if (val == &courant->dblDuree || val == &courant->dblFreq || val == &courant->dblVolume)
-    bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);
-  else if (val == &courant->longDuree || val == &courant->longFreq || val == &courant->longVolume)
-    bip(courant->longDuree, courant->longVolume, courant->longFreq * 100);
-  else if (val == &courant->alrmDuree || val == &courant->alrmFreq || val == &courant->volumeAlarme)
-    bip(courant->alrmDuree, courant->volumeAlarme, courant->alrmFreq * 100);
-}
-
-// v65 : HIARCHIE DES DUREES pendant le reglage. Quel que soit ce que l'on
-// tourne, les 3 bips de geste restent toujours distincts :
-// clic court < double-clic < clic long (ecart mini 10 ms). Les deux autres
-// durees sont recadrees en cascade puis leurs lignes sont redessinees.
-void encadrerDureesSon(int8_t* modifiee) {
-  if (modifiee == &courant->clicMs) {
-    if (courant->dblDuree <= courant->clicMs)
-      courant->dblDuree = min(100, courant->clicMs + 10);
-    if (courant->longDuree <= courant->dblDuree)
-      courant->longDuree = min(120, courant->dblDuree + 10);
-  } else if (modifiee == &courant->dblDuree) {
-    if (courant->longDuree <= courant->dblDuree)
-      courant->longDuree = min(120, courant->dblDuree + 10);
-    if (courant->clicMs >= courant->dblDuree)
-      courant->clicMs = max(1, courant->dblDuree - 10);
-  } else if (modifiee == &courant->longDuree) {
-    if (courant->dblDuree >= courant->longDuree)
-      courant->dblDuree = max(10, courant->longDuree - 10);
-    if (courant->clicMs >= courant->dblDuree)
-      courant->clicMs = max(1, courant->dblDuree - 10);
-  } else return;
-  // Redessine les 3 lignes de duree si elles sont visibles (indices connus
-  // dans le menu SON : clic=2, double=5, long=8).
-  dessinerLigne(2); dessinerLigne(5); dessinerLigne(8);
+  if (val == &courant->clicFreq || val == &courant->volumeClic)
+    bip(DUREE_BIP_CLIC, courant->volumeClic, courant->clicFreq * 100);
+  else if (val == &courant->dblFreq || val == &courant->dblVolume)
+    bip(DUREE_BIP_DOUBLE, courant->dblVolume, courant->dblFreq * 100);
+  else if (val == &courant->longFreq || val == &courant->longVolume)
+    bip(DUREE_BIP_LONG, courant->longVolume, courant->longFreq * 100);
+  else if (val == &courant->alrmFreq || val == &courant->volumeAlarme)
+    bip(DUREE_BIP_ALARME, courant->volumeAlarme, courant->alrmFreq * 100);
 }
 
 void actionClic() {
@@ -675,7 +645,19 @@ void actionClic() {
   }
 
   if (fonPickerActive) {                      // Ecran LISTE DE FONCTIONS
-    if (fonPickerSelection >= NB_FONCTIONS) { // Derniere ligne : RETOUR
+    if (fonPickerSelection == NB_FONCTIONS) {         // v67 : TOUT ACTIVER
+      courant->masqueFonctions = 0xFFFFFFFFUL;
+      marquerDirty();
+      dessinerListeFonctions();
+      return;
+    }
+    if (fonPickerSelection == NB_FONCTIONS + 1) {     // v67 : TOUT DESACTIVER
+      courant->masqueFonctions = 0;
+      marquerDirty();
+      dessinerListeFonctions();
+      return;
+    }
+    if (fonPickerSelection >= NB_FONCTIONS + 2) {     // Derniere ligne : RETOUR
       fonPickerActive = false;
       dessinerMenu();
       return;
@@ -903,7 +885,7 @@ void actionTourner(int crans) {
     // Meme regle que les menus : fenetre de 5 lignes, saut de page,
     // selection arrivee EN HAUT quand on depasse par le bas.
     byte ancienne = fonPickerSelection;
-    int maxL = NB_FONCTIONS;                  // Derniere ligne = RETOUR
+    int maxL = NB_FONCTIONS + 2;              // Dernieres lignes : ALL ON/OFF, RETOUR
     int l = fonPickerSelection + crans;
     if (l < 0) l = maxL;
     if (l > maxL) l = 0;
@@ -1025,7 +1007,6 @@ void actionTourner(int crans) {
     int8_t* val = valeurItem(it);
     *val = constrain(*val + crans * it.pas, it.mini, it.maxi);
     apercuSon(val);              // v63 : chaque tour d'encodeur rejoue le son
-    encadrerDureesSon(val);      // v65 : hierarchie des durees garantie
     dessinerLigne(l);
   } else {
     int ancienneSelection = l;
@@ -1102,17 +1083,22 @@ void dessinerBadgeMemoire() {
   // v64 : les 3 carrés d'indication font TOUS 26x26, alignés sur la barre
   // (0..32) avec 3 px de marge : badge page a gauche, carré alarme puis
   // badge mémoire a droite.
-  // v63 : bouton MAINTENU -> le badge clignote violet/noir (retour visuel de
-  // la pression longue, avant le declenchement a 1,5-3 s).
+  // v67 : dans le SELECTEUR DE PAGES, le badge page devient un PETIT BATEAU.
   uint16_t fondPage;
   if (boutonPresse)  fondPage = ((millis() / 150) % 2) ? violet : 0x0000;
   else               fondPage = badgeEnFlash() ? violet : vertPages;
   tft.fillRect(3, 3, 26, 26, fondPage);
   tft.drawRect(3, 3, 26, 26, 0xD6BF);
-  tft.setTextSize(2);
-  tft.setTextColor(0xFFFF, fondPage);
-  tft.setCursor(10, 8);
-  tft.print(page + 1);
+  if (pagePicker) {
+    tft.fillTriangle(6, 21, 26, 21, 16, 27, 0xFFFF);     // coque
+    tft.fillRect(15, 6, 2, 12, 0xFFFF);                  // mat
+    tft.fillTriangle(17, 7, 17, 16, 25, 16, C_JAUNE);    // voile
+  } else {
+    tft.setTextSize(2);
+    tft.setTextColor(0xFFFF, fondPage);
+    tft.setCursor(10, 8);
+    tft.print(page + 1);
+  }
   dessinerTriangleAlerte();
   tft.fillRect(211, 3, 26, 26, violet);
   tft.drawRect(211, 3, 26, 26, 0xD6BF);
@@ -1374,7 +1360,7 @@ void dessinerBateau() {
 }
 
 void dessinerBarreSeuil(int x, int y, byte ins) {
-  const int xb = x + 3, yb = y + 43, wb = 113, hb = 3;   // Ligne 3 (v65)
+  const int xb = x + 3, yb = y + 53, wb = 113, hb = 3;   // Ligne 3 (v67)
   float seuil = courant->seuilAlarme[ins] / 10.0f;
   float v = valeurInstrument(ins);
   bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
@@ -1419,13 +1405,14 @@ void dessinerEnteteCarte(int x, int y, byte ins) {
 }
 
 void dessinerCarteFond(int x, int y, byte ins) {
-  // v65 : carte agrandie 119 x 56, collee aux bords (2 colonnes x 2 lignes)
-  tft.fillRoundRect(x, y, 119, 56, 7, C_PANNEAU);
-  tft.drawRoundRect(x, y, 119, 56, 7, C_LIGNE);
+  // v67 : carte 119 x 68 : les 2 x 2 cartes + cellules + indicateurs
+  // remplissent TOUT l'ecran, bord a bord, sans bande perdue.
+  tft.fillRoundRect(x, y, 119, 68, 7, C_PANNEAU);
+  tft.drawRoundRect(x, y, 119, 68, 7, C_LIGNE);
   tft.fillRect(x + 3, y + 1, 113, 10, C_PANNEAU);   // L1 : nom + seuil
   dessinerEnteteCarte(x, y, ins);
-  tft.fillRect(x + 3, y + 11, 113, 32, C_PANNEAU);  // L2 : grande valeur
-  tft.fillRect(x + 3, y + 46, 113, 9, C_PANNEAU);   // L4 : moyennes
+  tft.fillRect(x + 3, y + 11, 113, 40, C_PANNEAU);  // L2 : grande valeur
+  tft.fillRect(x + 3, y + 57, 113, 9, C_PANNEAU);   // L4 : moyennes
   dessinerBarreSeuil(x, y, ins);                    // L3 : barre de seuil
 }
 
@@ -1442,27 +1429,27 @@ void majValeurCarte(byte slot, bool force) {
   uint16_t h = 0;
   for (const char* p = moy; *p; p++) h = h * 31 + (uint8_t)*p;
   if (force || scaled != anciennes[slot] || h != empreinteMoy[slot]) {
-    // v65 : cartes agrandies, collees aux bords (2 x 2)
-    int x = (slot % 2 == 0) ? 0 : 121, y = (slot < 2) ? 38 : 98;
-    tft.fillRect(x + 3, y + 11, 113, 32, C_PANNEAU);
+    // v67 : cartes 119 x 68, collees aux bords (2 x 2)
+    int x = (slot % 2 == 0) ? 0 : 121, y = (slot < 2) ? 38 : 110;
+    tft.fillRect(x + 3, y + 11, 113, 40, C_PANNEAU);
     char nb[14], ul[8];
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteLongInstrument((byte)ins, ul, sizeof(ul));
-    tft.setTextSize(3);                       // v65 : valeur plus lisible
+    tft.setTextSize(3);
     tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_BLANC, C_PANNEAU);
-    tft.setCursor(x + 8, y + 14);
+    tft.setCursor(x + 8, y + 19);
     tft.print(nb);
     tft.setTextSize(1);
     tft.setTextColor(C_GRIS, C_PANNEAU);
-    tft.setCursor(tft.getCursorX() + 3, y + 30);
+    tft.setCursor(tft.getCursorX() + 3, y + 35);
     tft.print(ul);
     // Ligne 4 : MOYENNES en bas a droite, SOUS la barre de seuil
     tft.setTextSize(1);
     tft.setTextColor(C_BLEU, C_PANNEAU);
     int xm = x + 116 - (int)strlen(moy) * 6;
     if (xm < x + 4) xm = x + 4;
-    tft.fillRect(x + 3, y + 46, 113, 9, C_PANNEAU);
-    tft.setCursor(xm, y + 47);
+    tft.fillRect(x + 3, y + 57, 113, 9, C_PANNEAU);
+    tft.setCursor(xm, y + 58);
     tft.print(moy);
     empreinteMoy[slot] = h;
     dessinerBarreSeuil(x, y, (byte)ins);
@@ -1478,10 +1465,11 @@ const uint16_t COULEURS_FEUX[4][3] PROGMEM = {
 };
 
 void dessinerIndicateurs() {
-  const int x0 = 8, y0 = 218, w = 53, h = 16;
-  const uint16_t couleurs[3] = {masterVeille ? C_VERT : C_ROUGE,
-                                masterNav ? C_VERT : C_ROUGE,
-                                masterConfort ? C_VERT : C_ROUGE};
+  // v67 : 4 cases de 56 px sur toute la largeur (4..234), en bas d'ecran
+  const int x0 = 4, y0 = 220, w = 56, h = 16;
+  const uint16_t couleurs[3] = {(uint16_t)(masterVeille ? C_VERT : C_ROUGE),
+                                (uint16_t)(masterNav ? C_VERT : C_ROUGE),
+                                (uint16_t)(masterConfort ? C_VERT : C_ROUGE)};
   const char* labels[3] = {"VEILLE", "NAV", "CONF"};
   int slots[3] = {0, 1, 3};
   for (int j = 0; j < 3; j++) {
@@ -1490,17 +1478,38 @@ void dessinerIndicateurs() {
     tft.fillRoundRect(x, y0, w, h, 4, couleurs[j]);
     tft.setTextSize(1);
     tft.setTextColor(actif ? 0x0000 : 0xFFFF, couleurs[j]);
-    tft.setCursor(x + 5, y0 + 5);
+    tft.setCursor(x + 8, y0 + 5);
     tft.print(labels[j]);
   }
   int x = x0 + 2 * 58;
   byte modeFeux = constrain(feuxActif, 0, 3);
-  tft.fillRoundRect(x, y0, 53, 16, 3, C_PANNEAU);
+  tft.fillRoundRect(x, y0, w, h, 3, C_PANNEAU);
   for (byte s = 0; s < 3; s++) {
     uint16_t coul = pgm_read_word(&COULEURS_FEUX[modeFeux][s]);
-    tft.fillRect(x + 2 + s * 17, y0 + 3, 12, 10, coul);
+    tft.fillRect(x + 3 + s * 18, y0 + 3, 14, 10, coul);
   }
-  tft.drawRoundRect(x, y0, 53, 16, 3, C_LIGNE);
+  tft.drawRoundRect(x, y0, w, h, 3, C_LIGNE);
+}
+
+// v67 : ecran d'accueil quand AUCUNE fonction n'est activee : une boite aux
+// lettres + le rappel d'ou reactiver les fonctions.
+void dessinerEcranSansFonctions() {
+  tft.fillRect(0, 34, 240, 206, C_NUIT);
+  tft.fillRoundRect(75, 92, 90, 56, 6, C_PANNEAU);
+  tft.drawRoundRect(75, 92, 90, 56, 6, C_ORANGE);
+  tft.fillRect(75, 112, 90, 6, C_LIGNE);                 // fente
+  tft.fillRect(150, 66, 4, 40, C_LIGNE);                 // mat du drapeau
+  tft.fillTriangle(154, 66, 154, 80, 176, 73, C_ROUGE);  // drapeau
+  tft.setTextSize(2);
+  tft.setTextColor(C_ORANGE, C_NUIT);
+  tft.setCursor(42, 158);
+  tft.print(F("AUCUNE FONCTION"));
+  tft.setTextSize(1);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(57, 182);
+  tft.print(F("AJOUTEZ DES FONCTIONS"));
+  tft.setCursor(24, 196);
+  tft.print(F("REGLAGES -> LISTE FONCTIONS"));
 }
 
 int8_t celluleInsAffichee[4] = {-1, -1, -1, -1};
@@ -1517,28 +1526,29 @@ int8_t insCellule(byte i) {
 }
 
 void dessinerCelluleSecondaire(byte i) {
-  int x = 7 + i * 57;
-  tft.fillRoundRect(x, 178, 55, 34, 4, C_PANNEAU);
-  tft.drawRoundRect(x, 178, 55, 34, 4, C_LIGNE);
+  // v67 : cellules de 60 px, colles bord a bord sur toute la largeur
+  int x = i * 60;
+  tft.fillRoundRect(x, 182, 60, 34, 3, C_PANNEAU);
+  tft.drawRoundRect(x, 182, 60, 34, 3, C_LIGNE);
   int8_t ins = insCellule(i);
   celluleInsAffichee[i] = ins;
   tft.setTextSize(1);
   if (ins < 0 || ins >= NB_FONCTIONS) {
     celluleValAffichee[i] = 0;
     tft.setTextColor(C_GRIS, C_PANNEAU);
-    tft.setCursor(x + 4, 181); tft.print(F("--"));
-    tft.setCursor(x + 4, 195); tft.print(F("--"));
+    tft.setCursor(x + 4, 186); tft.print(F("--"));
+    tft.setCursor(x + 4, 200); tft.print(F("--"));
     return;
   }
   char nom[12], un[6], nb[12];
   lireNomInstrument((byte)ins, nom, sizeof(nom));
   lireUniteInstrument((byte)ins, un, sizeof(un));
-  dessinerTexteDefilant(x + 4, 181, 47, nom, C_GRIS, C_PANNEAU);
+  dessinerTexteDefilant(x + 4, 186, 52, nom, C_GRIS, C_PANNEAU);
   float v = valeurInstrument((byte)ins);
   celluleValAffichee[i] = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
   dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
   tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_TURQ, C_PANNEAU);
-  tft.setCursor(x + 4, 195);
+  tft.setCursor(x + 4, 200);
   tft.print(nb); tft.print(un);
 }
 
@@ -1553,14 +1563,14 @@ void majValeursCellulesSecondaires() {
     float v = valeurInstrument((byte)ins);
     int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
     if (scaled == celluleValAffichee[i]) continue;
-    int x = 7 + i * 57;
-    tft.fillRect(x + 3, 194, 49, 11, C_PANNEAU);
+    int x = i * 60;
+    tft.fillRect(x + 3, 198, 54, 11, C_PANNEAU);
     char nb[12], un[6];
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteInstrument((byte)ins, un, sizeof(un));
     tft.setTextSize(1);
     tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_TURQ, C_PANNEAU);
-    tft.setCursor(x + 4, 195);
+    tft.setCursor(x + 4, 200);
     tft.print(nb); tft.print(un);
     celluleValAffichee[i] = scaled;
   }
@@ -1588,26 +1598,37 @@ void majAccueil() {
   static byte oldGrappe = 255;
   bool force = forceAccueil;
 
+  // v67 : AUCUNE fonction active -> ecran "boite aux lettres" : ajoutez des
+  // fonctions a surveiller. Ni cartes, ni cellules, ni indicateurs.
+  static bool etaitVide = false;
+  if (compterBits32(courant->masqueFonctions) == 0) {
+    if (!etaitVide || force) dessinerEcranSansFonctions();
+    etaitVide = true;
+    forceAccueil = false;
+    return;
+  }
+  etaitVide = false;
+
   for (byte i = 0; i < 4; i++) {
     if (instrumentsAccueil[i] < 0) continue;
-    // v65 : cartes agrandies, collées aux bords de l'ecran (2 x 2)
-    int x = (i % 2 == 0) ? 0 : 121, y = (i < 2) ? 38 : 98;
+    // v67 : cartes 119 x 68 sur 2 x 2, de la barre jusqu'aux cellules
+    int x = (i % 2 == 0) ? 0 : 121, y = (i < 2) ? 38 : 110;
     if (force) dessinerCarteFond(x, y, (byte)instrumentsAccueil[i]);
     majValeurCarte(i, force);
   }
 
   bool bandeAlarme = alerteNonAffichee();
   if (force || bandeAlarme != oldBande || (!bandeAlarme && oldGrappe != indexGrappe)) {
-    tft.fillRect(7, 178, 226, 34, C_NUIT);
+    tft.fillRect(0, 182, 240, 34, C_NUIT);
     if (bandeAlarme) {
-      tft.fillRoundRect(7, 180, 226, 32, 5, 0x5000);
+      tft.fillRoundRect(2, 184, 236, 30, 5, 0x5000);
       tft.setTextSize(1);
       tft.setTextColor(0xFFFF, 0x5000);
-      tft.setCursor(13, 192);
+      tft.setCursor(8, 196);
       tft.print(F("ALARME"));
-      int x = 57;
+      int x = 54;
       char nomA[12];
-      for (byte a = 0; a < NB_FONCTIONS && x < 210; a++) {
+      for (byte a = 0; a < NB_FONCTIONS && x < 214; a++) {
         if (!enAlerte(a)) continue;
         bool affiche = false;
         for (byte i = 0; i < 4; i++) {
@@ -1615,13 +1636,13 @@ void majAccueil() {
           if (insCellule(i) == (int8_t)a) affiche = true;
         }
         if (affiche) continue;
-        tft.setCursor(x, 192); tft.print(F("*"));
+        tft.setCursor(x, 196); tft.print(F("*"));
         x += 9;
         lireNomInstrument(a, nomA, sizeof(nomA));
-        tft.setCursor(x, 192); tft.print(nomA);
+        tft.setCursor(x, 196); tft.print(nomA);
         x += (strlen(nomA) * 6) + 7;
       }
-      if (causeAlarme() & 1) { tft.setCursor(190, 192); tft.print(F("CALE")); }
+      if (causeAlarme() & 1) { tft.setCursor(216, 196); tft.print(F("CALE")); }
     } else {
       dessinerCellulesRotation();
     }
@@ -2516,7 +2537,7 @@ void ouvrirListeFonctions() {
 // v61 : la liste de fonctions utilise EXACTEMENT la geometric des sous-menus
 // (5 lignes de 38 px) et la meme regle de saut de selection.
 void dessinerLigneFonction(byte i) {
-  if (i > NB_FONCTIONS) return;
+  if (i > NB_FONCTIONS + 2) return;           // v67 : + ALL ON, ALL OFF, RETOUR
   if (i < fonPickerFenetre || i > fonPickerFenetre + 4) return;
   int y = 43 + (i - fonPickerFenetre) * 38;
   bool sel = (i == fonPickerSelection);
@@ -2524,9 +2545,19 @@ void dessinerLigneFonction(byte i) {
   tft.fillRoundRect(5, y, 230, 33, 6, bg);
   if (sel) tft.drawRoundRect(5, y, 230, 33, 6, C_JAUNE);
   tft.setTextSize(1);
+  tft.setCursor(15, y + 13);
+  if (i == NB_FONCTIONS) {                    // v67 : ALL ON
+    tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);
+    tft.print(F(">>> TOUT ACTIVER <<<"));
+    return;
+  }
+  if (i == NB_FONCTIONS + 1) {                // v67 : ALL OFF
+    tft.setTextColor(sel ? C_SEL_TXT : C_ROSE, bg);
+    tft.print(F(">>> TOUT DESACTIVER <<<"));
+    return;
+  }
   if (i >= NB_FONCTIONS) {                    // Derniere ligne : RETOUR
     tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE, bg);
-    tft.setCursor(15, y + 13);
     tft.print(F("< Retour"));
     return;
   }
@@ -2553,7 +2584,7 @@ void dessinerListeFonctions() {
   tft.fillScreen(C_NUIT);
   dessinerBandeau(TT_FONCT, dessinerIconeEngrenage, C_JAUNE);
   tft.fillRect(0, 38, 240, 184, C_NUIT);
-  for (byte i = fonPickerFenetre; i <= fonPickerFenetre + 4 && i <= NB_FONCTIONS; i++)
+  for (byte i = fonPickerFenetre; i <= fonPickerFenetre + 4 && i <= NB_FONCTIONS + 2; i++)
     dessinerLigneFonction(i);
   char pied[26];
   snprintf(pied, sizeof(pied), "ACTIVES %d/%d | Clic: ON/OFF",
