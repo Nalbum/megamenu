@@ -1429,6 +1429,8 @@ void dessinerBadgeMemoire() {
 //    (l'alerte prend toute la place) ; barre diagonale si le son est coupe.
 //  - Activee, aucune alerte        : A noir sur fond VERT (inchange).
 //  - Desactivee                    : CROIX rouge sur fond panneau, bordure rouge.
+//  - v72n : une alerte DEPASSEE s'affiche MEME alarme desactivee : triangle
+//    rouge (sans barre, le son ne peut pas sonner) a la place de la croix.
 //  - Seuil positif atteint         : mini-carre BLEU (1/4) en bas a droite,
 //    affiche dans TOUS les cas, meme pendant une alerte.
 void dessinerTriangleAlerte() {
@@ -1445,6 +1447,12 @@ void dessinerTriangleAlerte() {
       tft.drawLine(193, 23, 204, 12, 0x0000);
       tft.drawLine(194, 24, 204, 13, 0x0000);
     }
+  } else if (alerte) {
+    // v72n : alarme generale DESACTIVEE mais un seuil est depasse : le
+    // triangle rouge remplace la croix (sans barre : le son ne sonne pas).
+    tft.fillRect(184, 5, 22, 22, C_PANNEAU);
+    tft.drawRect(184, 5, 22, 22, C_ROUGE);
+    tft.fillTriangle(203, 13, 194, 24, 203, 24, C_ROUGE);
   } else if (actives) {
     tft.fillRect(184, 5, 22, 22, C_VERT);
     tft.drawRect(184, 5, 22, 22, 0xD6BF);
