@@ -33,6 +33,10 @@ void effacerMareeDepuisMenu();
 void rafraichirPickerFonctions();
 void demarrerOrdre();
 void clicOrdre();
+// v72g : page ALERTES cliquable + ouverture directe d'une fiche d'alarme
+void ouvrirFicheAlarme(byte fon);
+extern byte alertesSelection;        // ligne choisie sur la page ALERTES
+extern byte journalDebutAlertes;     // 1re entree visible du journal
 // v72f : navigateur de fonctions plein ecran
 void construirePagesFonctions();
 void ouvrirNavigateurFonctions();
@@ -988,8 +992,28 @@ void actionClic() {
       dessinerSelectionPagePrincipale();
       return;
     }
-    if (page == PAGE_JOURNAL || page == PAGE_ALERTES)
-      return;                                  // Pages de lecture : statiques
+    if (page == PAGE_JOURNAL)
+      return;                                  // Page de lecture : statique
+    if (page == PAGE_ALERTES) {
+      // v72g : le clic ouvre les REGLAGES de la fonction choisie (alerte en
+      // cours ou ligne du journal). Les cales n'ont aucun reglage.
+      byte liste[33];
+      byte nbA = alertesListe(liste);
+      byte nbj = journalAlarmesNombre();
+      byte jvis = min(nbj, (byte)4);
+      if (alertesSelection < nbA) {
+        byte sel = liste[alertesSelection];
+        if (sel != 255) ouvrirFicheAlarme(sel);
+        return;
+      }
+      if (alertesSelection < nbA + jvis) {
+        byte k = alertesSelection - nbA;
+        byte idx = (journalDebutAlertes + k) % nbj;
+        const EntreeJournal& e = journalAlarmesEntree(idx);
+        if (e.fon >= 0 && e.fon < (int)NB_FONCTIONS) ouvrirFicheAlarme((byte)e.fon);
+      }
+      return;
+    }
     pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
     debutFenetre[0] = 0;
     dessinerMenu();
@@ -1229,6 +1253,21 @@ void actionTourner(int crans) {
     return;
   }
 
+  // v72g : page ALERTES — l'encodeur fait defiler les lignes choisissables
+  // (alertes en cours, puis le journal visible). S'il n'y a rien a choisir,
+  // la rotation retombe sur le defilement des pages (bloc plus bas).
+  if (!profondeur && page == PAGE_ALERTES) {
+    byte liste[33];
+    byte nbA = alertesListe(liste);
+    byte total = nbA + min(journalAlarmesNombre(), (byte)4);
+    if (total) {
+      byte ancienne = alertesSelection;
+      alertesSelection = (byte)(((int)alertesSelection + crans) % (int)total + (int)total) % (int)total;
+      if (ancienne != alertesSelection) majPageAlertes();
+      return;
+    }
+  }
+
   if (!profondeur) {
     int anciennePage = page;
     page = ((page + crans) % NB_PAGES + NB_PAGES) % NB_PAGES;
@@ -1242,6 +1281,7 @@ void actionTourner(int crans) {
       alarmeChampSelection = 0;
       premiereLigneAlarmes = 0;
     }
+    alertesSelection = 0;               // v72g : selection remise a zero
     profondeur = 0;
     edition = false;
     pageSpecialActive = false;
@@ -2248,6 +2288,7 @@ void dessinerLigneAlerte(byte code, int y) {
 byte journalDebutAlertes = 0;          // 1re entree visible du journal
 unsigned long tScrollJournal = 0;      // Timer du defilement automatique
 uint16_t empreinteJournalAlertes = 0;  // Hash (nb entrees + debut) -> redessin
+byte alertesSelection = 0;             // v72g : ligne choisie (alertes puis journal)
 
 // Une ligne du journal : "14:32:05  VENT  25,3 nd" (+ '<' si sous le seuil)
 void dessinerLigneJournalAlerte(byte i, int y) {
@@ -2345,7 +2386,7 @@ void dessinerPageAlertes() {
   tScrollJournal = millis();
   empreinteJournalAlertes = 0xFFFF;      // Force le dessin de la zone journal
   majPageAlertes();
-  dessinerAide(F("Tourner: pages | CLIC LONG: accueil"));
+  dessinerAide(F("Tourner: choisir | Clic: reglages | LONG: accueil"));
 }
 
 void majPageAlertes() {
@@ -2383,6 +2424,35 @@ void majPageAlertes() {
   if (h != empreinteJournalAlertes) {
     empreinteJournalAlertes = h;
     dessinerZoneJournalAlertes();
+  }
+  // v72g : cadre de SELECTION autour de la ligne choisie (alertes en cours
+  // d'abord, puis les 4 lignes de journal visibles). Quand la selection
+  // bouge, les 2 lignes concernees sont redessinees pour effacer l'ancien
+  // cadre, puis le nouveau cadre est trace.
+  byte jvis = min(nbj, (byte)4);
+  byte total = nb + jvis;
+  if (total && alertesSelection >= total) alertesSelection = 0;
+  static byte selPrecedente = 255;
+  if (selPrecedente != alertesSelection) {
+    if (selPrecedente < nb) {
+      dessinerLigneAlerte(liste[selPrecedente], 54 + selPrecedente * 32);
+    } else if (selPrecedente < nb + jvis && nbj) {
+      byte kp = selPrecedente - nb;
+      dessinerLigneJournalAlerte((journalDebutAlertes + kp) % nbj, 164 + kp * 14);
+    }
+    if (alertesSelection < nb) {
+      dessinerLigneAlerte(liste[alertesSelection], 54 + alertesSelection * 32);
+    } else if (nbj) {
+      byte k = alertesSelection - nb;
+      dessinerLigneJournalAlerte((journalDebutAlertes + k) % nbj, 164 + k * 14);
+    }
+    selPrecedente = alertesSelection;
+  }
+  if (total) {
+    int y, hb;
+    if (alertesSelection < nb) { y = 54 + alertesSelection * 32 - 2; hb = 30; }
+    else { byte k = alertesSelection - nb; y = 164 + k * 14 - 1; hb = 16; }
+    tft.drawRoundRect(5, y, 230, hb, 3, C_JAUNE);
   }
 }
 // ===========================================================================
@@ -2488,6 +2558,30 @@ byte ligneDeFonctionAlarme(byte fon) {
   for (byte k = 0; k < compterBits32(courant->masqueFonctions); k++)
     if (fonctionVisible(k) == fon) return k + 1;
   return 255;
+}
+
+// v72g : ouvre DIRECTEMENT la fiche de reglages d'une fonction (depuis la
+// page ALERTES : clic sur une alerte en cours ou sur une ligne du journal).
+void ouvrirFicheAlarme(byte fon) {
+  page = PAGE_ALARMES;
+  alarmeMenuOuvert = true;
+  editionAlarme = false;
+  seuilAlarmeEnEdition = false;
+  delaiEnEdition = false;
+  alarmeChampSelection = 0;
+  alertesSelection = 0;
+  byte l = ligneDeFonctionAlarme(fon);
+  if (l == 255) {                       // fonction inactive : simple liste
+    alarmeInstrumentSelection = 0;
+    premiereLigneAlarmes = 0;
+    dessinerPageAlarmes();
+    return;
+  }
+  alarmeInstrumentSelection = l;
+  premiereLigneAlarmes = 0;
+  while (yLigneAlarme(l) < 0 && premiereLigneAlarmes < l) premiereLigneAlarmes++;
+  editionAlarme = true;                 // la fiche s'ouvre toute seule
+  dessinerPageAlarmes();
 }
 
 int yLigneAlarme(byte l) {

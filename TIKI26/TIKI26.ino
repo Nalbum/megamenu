@@ -451,7 +451,10 @@ void loop() {
     } else {
       dessinerTriangleAlerte();
     }
-    if (!veilleAlarme) {
+    if (!veilleAlarme && !veilleEcran && !ecranNoir) {
+      // v72g : rien ne se redessine pendant les veilles (le bandeau de
+      // l'accueil remontait au milieu de l'ecran de veille quand la derniere
+      // alerte disparaissait). La LED continue de signaler, elle.
       if (!profondeur && page == PAGE_ALERTES) {
         dessinerPageAlertes();
       } else if (!profondeur && page == PAGE_ALARMES) {
