@@ -83,20 +83,19 @@ void setLed(int r, int v, int b) {
 
 void animerLed() {
   unsigned long t = millis();
+  // v72k : clignotement UNIFIE, bref (40 ms par 250 ms) pour economiser.
   if (alerteQuelconque()) {
     setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
   } else if (causePositif()) {
-    // v72j : seuil positif atteint — clignotement BLEU (apres l'alarme rouge
-    // en priorite, mais AVANT l'extinction de veille : il faut le voir).
-    setLed(0, 0, (t / 350) % 2 ? 0 : 200);
+    // Seuil positif atteint : meme clignotement bref, VERT et BLEU alternes.
+    bool flash = (t % 250) < 40;
+    bool bleu = (t / 250) % 2;
+    setLed(0, (flash && !bleu) ? 200 : 0, (flash && bleu) ? 200 : 0);
   } else if (ecranNoir || veilleEcran) {
-    setLed(0, 0, 0);
-  } else if (profondeur || page != PAGE_ACCUEIL) {
-    setLed(0, 0, 65 + 40 * sin(t / 180.0) * sin(t / 400.0));
+    setLed(0, 0, 0);                       // Veille : LED eteinte (economie)
   } else {
-    int ph = t % 4500;
-    int v = ph < 300 ? (140 - abs((int)ph - 150)) / 3 : 0;
-    setLed(0, v, 0);
+    // Temps normal, tout est OK : clignotement VERT rapide et bref.
+    setLed(0, (t % 250) < 40 ? 200 : 0, 0);
   }
 }
 
