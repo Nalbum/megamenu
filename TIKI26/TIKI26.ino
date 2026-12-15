@@ -13,7 +13,6 @@
 //     moyennes, alarmes, journal et relais continuent en arriere-plan.
 // ============================================================================
 #include <SPI.h>
-#include <Wire.h>
 #include <EEPROM.h>
 
 #include "capteurs.h"
@@ -30,7 +29,11 @@ const byte LED_R = 44, LED_V = 45, LED_B = 46;
 const byte BUZZER = 5;
 const byte CALE_BAB = 30, CALE_TRI = 31;
 
-const bool RELAIS_ACTIF_BAS  = true;   // Les relais s'activent au niveau BAS
+// v69 : PLUS AUCUN I2C. Les expandeurs MCP23017 et l'ecriture des relais
+// sont supprimes : aucun relais n'est branche sur ce Mega, et le pilotage
+// physique sera un jour confié a un AUTRE Arduino (le relais[] calcule ci-
+// dessous reste pret a lui etre transmis par le lien serie/I2C a definir).
+
 const bool LED_ANODE_COMMUNE = false;  // Cablage de la LED RVB
 const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
 
@@ -38,9 +41,10 @@ const unsigned long MS_VEILLE[]         = {10000UL, 30000UL, 60000UL, 240000UL};
 const unsigned long MS_PERIODE_GRAPPE[] = {5000UL, 12000UL, 20000UL};
 
 // ============================================================================
-//  RELAIS : etat FINAL calcule + ecriture I2C vers les 2 MCP23017
+//  RELAIS : etat FINAL calcule (LOGICIEL uniquement, v69)
 //  (la nomenclature R_xxx et le choix utilisateur relaisInternes sont
-//   dans memoire ; ici on calcule les securites et on ecrit les broches)
+//   dans memoire ; ici on calcule les securites. L'envoi physique vers un
+//   futur Arduino esclave se branchera ICI, une seule fonction a ecrire.)
 // ============================================================================
 int8_t relais[NB_RELAIS];          // Etat FINAL (apres masters et securites)
 
@@ -55,27 +59,6 @@ void calculerRelaisFinaux() {      // Recalcule a chaque tour de loop
   if (!masterVeille)  { relais[R_VBAB] = 0; relais[R_VTRI] = 0; }
   if (!masterNav)     { for (int i = R_PILOTE; i <= R_TAC; i++) relais[i] = 0; }
   if (!masterConfort) { for (int i = R_FROID; i <= R_V2; i++) relais[i] = 0; }
-}
-
-void ecrireMCP(byte adr, byte reg, byte a, byte b) {
-  Wire.beginTransmission(adr);
-  Wire.write(reg);
-  Wire.write(a);
-  Wire.write(b);
-  Wire.endTransmission();
-}
-
-void ecrireRelais() {              // N'ecrit en I2C QUE si l'etat a change
-  uint32_t etat = 0;
-  for (int i = 0; i < NB_RELAIS; i++) if (relais[i]) etat |= (1UL << i);
-  if (RELAIS_ACTIF_BAS) etat = ~etat;
-  static uint32_t old = 0xFFFFFFFF;
-  if (etat == old) return;
-  old = etat;
-  for (byte c = 0; c < 2; c++) {
-    ecrireMCP(0x20 + c, 0x14, etat >> (16 * c), etat >> (16 * c + 8));
-    ecrireMCP(0x20 + c, 0x00, 0, 0);
-  }
 }
 
 // ============================================================================
@@ -201,14 +184,8 @@ void gererBip() {
 //  SETUP
 // ============================================================================
 void setup() {
-  Wire.begin();
-  // v65 : PROTECTION CONTRE LES FIGEAGES. Sur AVR, Wire n'a AUCUN timeout :
-  // si un expandeur MCP23017 bloque le bus (parasites des relais/pompes),
-  // la premiere ecriture I2C attend indefiniment et tout le programme se
-  // fige jusqu'au reset. On impose 5 ms maxi + liberation automatique du bus.
-#ifdef WIRE_HAS_TIMEOUT
-  Wire.setWireTimeout(5000, true);
-#endif
+  // v69 : plus aucun I2C ici (pas de MCP23017 branche). Le jour ou un
+  // lien inter-Arduino sera defini, il s'ajoutera a CET endroit.
   pinMode(13, OUTPUT);            // LED integree de la carte : eteinte
   digitalWrite(13, LOW);          // (demande utilisateur : aucune utilite ici)
   pinMode(CALE_BAB, INPUT_PULLUP);
@@ -507,7 +484,6 @@ void loop() {
 
   // SEUL effet de la veille : le retroeclairage
   analogWrite(TFT_BLK, ecranNoir ? 0 : courant->lumiere * 255 / 10);
-  ecrireRelais();
   animerLed();
 
   sauverSiNecessaire();
