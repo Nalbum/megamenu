@@ -70,9 +70,13 @@ struct Menu {
 #define INFO(n,v,un,dec)  {T_INFO, n, 0, 0, 0, dec, &v, un, 0, 0, 0}
 #define CHOIX(n,v,l)      {T_CHOIX, n, &v, 0, (int)(sizeof(l)/sizeof(*l))-1, 1, 0, 0, 0, 0, l}
 #define ACTION(n,f)       {T_ACTION, n, 0, 0, 0, 0, 0, 0, 0, f, 0}
+// v61b : les tables de menus vivent en FLASH (PROGMEM) pour economiser la
+// RAM du Mega (l'avertissement "memoire disponible faible"). Ne JAMAIS lire
+// un champ d'un Menu directement : passer par itemMenu() / nbItemsMenu(),
+// qui copient dans un scratch, ou par pgm_read_xxx.
 #define MENU(id, titre, ...) \
-  const Item id##_i[] = { __VA_ARGS__ }; \
-  const Menu id = { titre, id##_i, (byte)(sizeof(id##_i)/sizeof(Item)) };
+  const Item id##_i[] PROGMEM = { __VA_ARGS__ }; \
+  const Menu id PROGMEM = { titre, id##_i, (byte)(sizeof(id##_i)/sizeof(Item)) };
 
 extern const char* const NOM_MODE[] PROGMEM;
 extern const char* const NOM_POMPE[] PROGMEM;
@@ -86,7 +90,7 @@ extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
                  TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
                  TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[], TT_FONCT[],
                  TT_BOUTON[];
-extern const Menu* const PAGES[];
+extern const Menu* const PAGES[] PROGMEM;
 extern const int NB_PAGES;
 
 const Menu* menuActuel();
@@ -95,7 +99,7 @@ int8_t* valeurItem(const Item& it);   // Rebascule un pointeur vers le profil ac
 // Moteur "dynamique" : le menu INSTRUMENTS n'affiche que les fonctions
 // actives de la Liste de fonctions (masqueFonctions, bloc memoire).
 byte nbItemsMenu(const Menu* m);      // Nombre de lignes reel du menu
-const Item* itemMenu(const Menu* m, byte i); // Ligne i (mInstr = ligne filtree)
+const Item* itemMenu(const Menu* m, byte i); // Ligne i (copie en RAM, scratch)
 byte fonctionVisible(byte k);         // Index reel du k-ieme instrument actif
 
 // ---- ETAT DE NAVIGATION ------------------------------------------------------

@@ -331,11 +331,11 @@ MENU(mReglages, TT_REGL,
   ACTION(P_RESET2, demanderReset2)
 );
 
-const Menu* const PAGES[] = { 0, 0, &mMode, &mInstr, 0, 0, &mReglages, 0 };
+const Menu* const PAGES[] PROGMEM = { 0, 0, &mMode, &mInstr, 0, 0, &mReglages, 0 };
 const int NB_PAGES = 8;
 
 const Menu* menuActuel() {
-  return profondeur ? pile[profondeur - 1] : PAGES[page];
+  return profondeur ? pile[profondeur - 1] : (const Menu*)pgm_read_word(&PAGES[page]);
 }
 
 // ===========================================================================
@@ -384,13 +384,18 @@ byte fonctionVisible(byte k) {   // Index reel du k-ieme instrument actif
 
 byte nbItemsMenu(const Menu* m) {
   if (m == &mInstr) return compterBits32(courant->masqueFonctions);
-  return m->nb;
+  return pgm_read_byte(&m->nb);
 }
 
-// Item scratch : rempli a la volee pour mInstr (les appels sont sequentiels)
+// Item scratch : rempli a la volee depuis la FLASH (v61b, tous les menus) —
+// les appels doivent rester sequentiels (une seule reference a la fois).
 Item itemScratch;
 const Item* itemMenu(const Menu* m, byte i) {
-  if (m != &mInstr) return &m->items[i];
+  if (m != &mInstr) {
+    const Item* items = (const Item*)pgm_read_word(&m->items);
+    memcpy_P(&itemScratch, items + i, sizeof(Item));
+    return &itemScratch;
+  }
   byte f = (i < compterBits32(courant->masqueFonctions)) ? fonctionVisible(i) : 0;
   itemScratch.type = T_INFO;
   itemScratch.nom   = (const char*)pgm_read_word(&DESC_INSTR[f].nom);
@@ -571,7 +576,7 @@ void actionClic() {
     alarmeChampSelection = 0;
     premiereLigneAlarmes = 0;
     if (page == PAGE_MODE || page == PAGE_INSTR || page == PAGE_REGLAGES) {
-      pile[0] = PAGES[page]; idx[0] = 0; profondeur = 1;
+      pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
     } else {
       profondeur = 0;
     }
@@ -712,7 +717,7 @@ void actionClic() {
     if (page == PAGE_INFOS) { pageSpecialActive = true; dessinerInfos(); return; }
     if (page == PAGE_JOURNAL) { actionJournal(); return; }
     if (page == PAGE_ALERTES) return;          // Page de lecture : statique
-    pile[0] = PAGES[page]; idx[0] = 0; profondeur = 1;
+    pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
     debutFenetre[0] = 0;
     dessinerMenu();
     return;
@@ -2267,7 +2272,7 @@ void dessinerMenuFond() {
   if (!profondeur && page == PAGE_ACCUEIL) { dessinerAccueil(); return; }
   if (!profondeur && page == PAGE_INFOS)   { dessinerInfos(); return; }
   if (!profondeur && page == PAGE_JOURNAL) { dessinerJournal(); return; }
-  dessinerBandeau(menuActuel()->titre, dessinerIconePage, C_BLANC);
+  dessinerBandeau((const char*)pgm_read_word(&menuActuel()->titre), dessinerIconePage, C_BLANC);
   dessinerCorpsMenu();
 }
 
