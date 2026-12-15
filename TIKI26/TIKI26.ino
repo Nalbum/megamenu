@@ -136,7 +136,12 @@ int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
   // declenche l'ancienne action du mi-long. v63 : la fenetre est REGLABLE
   // (Reglages -> Bouton -> "Fenetre double-clic (sec)"), en x10 ms.
   unsigned long seuilTresLong = (unsigned long)constrain(courant->tresLong, 10, 30) * 100UL;
-  unsigned long fenetre = (unsigned long)constrain(courant->dblFenetre, 10, 60) * 10UL;
+  // v65 : les vieilles valeurs hors bornes (ex 100 posee par v63) tombaient
+  // sur le garde-fou haut (600 ms) : CHAQUE clic simple etait confirme avec
+  // 600 ms de retard. Valeur hors 10..60 -> 300 ms, le reglage reste possible.
+  int fen = courant->dblFenetre;
+  if (fen < 10 || fen > 60) fen = 30;
+  unsigned long fenetre = (unsigned long)fen * 10UL;
   if (fenetre < FENETRE_DOUBLE_CLIC_MIN) fenetre = FENETRE_DOUBLE_CLIC_MIN;
   if (fenetre > FENETRE_DOUBLE_CLIC_MAX) fenetre = FENETRE_DOUBLE_CLIC_MAX;
   static bool brut = HIGH, stable = HIGH, tresFait = false;
@@ -292,8 +297,8 @@ void loop() {
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         alarmeMenuOuvert = false;                   // Liste d'alarmes : on la ferme
         dessinerMenu();
-      } else if (profondeur > 1) {
-        profondeur--;                               // Menus : retour au niveau
+      } else if (profondeur > 0) {
+        profondeur--;                               // Menus : remonte D'UN cran
         dessinerMenu();
       } else {                                      // Haut de page quelconque
         fermerEcrans();
@@ -357,10 +362,13 @@ void loop() {
   }
 
   if (changementEtatAlarme) {
-    dessinerTriangleAlerte();
-    if (popupAlarmeVisible() && popupEtaitVisible) {
+    // v65 : la popup remplace la barre d'en-tete sur TOUTES les pages.
+    if (popupAlarmeVisible()) {
       dessinerPopUpAlarme();
-    } else if (!profondeur && page == PAGE_ALERTES) {
+    } else {
+      dessinerTriangleAlerte();
+    }
+    if (!profondeur && page == PAGE_ALERTES) {
       dessinerPageAlertes();
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (alarmeMenuOuvert && !editionAlarme) {
@@ -376,14 +384,14 @@ void loop() {
   masqueAlarmePrecedent = masqueAlarmeActuel;
 
   bool surAlertes = (!profondeur && page == PAGE_ALERTES);
-  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible && !surAlertes) {
+  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible) {
     dessinerPopUpAlarme();
   }
   if (ecranNoir || (!popupAlarmeVisible() && popupEtaitVisible)) {
-    if (!ecranNoir && !surAlertes) dessinerMenu();
+    if (!ecranNoir) dessinerMenu();   // La popup s'efface : on restaure la page
     popupEtaitVisible = false;
   } else {
-    popupEtaitVisible = popupAlarmeVisible() && !surAlertes;
+    popupEtaitVisible = popupAlarmeVisible();
   }
 
   if (masqueAlarmeActuel && courant->alarmesActives && !silenceAlarmeJusquaNouvelle

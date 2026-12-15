@@ -333,7 +333,7 @@ const char TT_BOUTON[] PROGMEM = "BOUTON";
 const char P_B_DC[]    PROGMEM = "Fenetre double-clic (sec)";
 const char P_TLONG[]   PROGMEM = "Clic long : retour accueil (sec)";
 MENU(mBouton, TT_BOUTON,
-  NOMBRED(P_B_DC, basic.dblFenetre, 10, 60, 1, 100),
+  NOMBRED(P_B_DC, basic.dblFenetre, 10, 60, 1, 30),
   NOMBRED(P_TLONG, basic.tresLong, 10, 30, 1, 10)
 );
 // v63 : sous-menu RESET de la page Reglages (3 remises a zero).
@@ -609,11 +609,9 @@ void actionClic() {
     alarmeInstrumentSelection = 0;
     alarmeChampSelection = 0;
     premiereLigneAlarmes = 0;
-    if (page == PAGE_MODE || page == PAGE_INSTR || page == PAGE_REGLAGES) {
-      pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
-    } else {
-      profondeur = 0;
-    }
+    // v65 : on arrive TOUJOURS au HAUT de la page (titre surligne, rotation =
+    // changer de page). Le menu ne s'ouvre qu'au clic simple.
+    profondeur = 0;
     debutFenetre[0] = 0;
     edition = false;
     dessinerMenu();
@@ -975,15 +973,9 @@ void actionTourner(int crans) {
     profondeur = 0;
     edition = false;
     pageSpecialActive = false;
-    // v63 : UNIFORMITE — une page a menu (Mode, Instruments, Reglages) est
-    // TOUJOURS entree avec son menu ouvert et la ligne 0 selectionnee, que
-    // l'on arrive par l'encodeur ou par le selecteur de pages. Avant, la
-    // selection n'apparaissait qu'en arrivant par le selecteur.
-    const Menu* mp = (const Menu*)pgm_read_word(&PAGES[page]);
-    if (mp) {
-      pile[0] = mp; idx[0] = 0; debutFenetre[0] = 0;
-      profondeur = 1;
-    }
+    // v65 : PLUS d'auto-entree dans le menu d'une page. Depuis le HAUT d'une
+    // page, la rotation fait TOUJOURS defiler les 8 pages (le titre surligne
+    // l'indique). Un clic simple entre dans le menu, ligne 0 selectionnee.
     dessinerMenu();
     return;
   }
@@ -1267,21 +1259,20 @@ void dessinerIconeEngrenage(int x, int y, uint16_t c) {
 
 // ---- POPUP D'ALARME : 2/3 de largeur, cote GAUCHE, sur TOUTES les pages ----
 void dessinerPopUpAlarme() {
+  // v65 : la popup est une BARRE ROUGE PLEINE LARGEUR qui REMPLACE la barre
+  // d'en-tete, sur TOUTES les pages (accueil, menus, sous-menus, lecture),
+  // au-dessus de tout. Pur repere visuel : aucun clic ne la concerne.
   const uint16_t fondRouge = 0x6000;
-  const int x0 = 0, larg = 160;
-  tft.fillRect(x0, 0, larg, 66, fondRouge);
-  tft.drawRect(x0, 0, larg, 66, C_JAUNE);
-  tft.setTextSize(1);
-  tft.setTextColor(C_JAUNE, fondRouge);
-  tft.setCursor(x0 + 6, 6);
-  char hb[8];
-  snprintf(hb, sizeof(hb), "%02d:%02d", d.heure, d.minute);
-  tft.print(hb);
+  tft.fillRect(0, 0, 240, 34, fondRouge);
+  tft.drawRect(0, 0, 240, 34, C_JAUNE);
+  tft.fillTriangle(14, 5, 3, 24, 25, 24, C_JAUNE);
+  tft.fillRect(13, 11, 2, 6, 0x0000);
+  tft.fillRect(13, 19, 2, 2, 0x0000);
   tft.setTextSize(2);
   tft.setTextColor(0xFFFF, fondRouge);
-  tft.setCursor(x0 + 40, 4);
+  tft.setCursor(32, 4);
   tft.print(F("ALARME !"));
-  int x = x0 + 6, y = 24, hLigne = 0;
+  int x = 126, y = 6, hLigne = 0;
   for (byte p = 0; p <= NB_FONCTIONS; p++) {
     bool estCale = (p == 0);
     if (estCale && !(caleBab || caleTri)) continue;
@@ -1293,8 +1284,8 @@ void dessinerPopUpAlarme() {
     byte taille = recente ? 2 : 1;
     int largChip = strlen(texte) * 6 * taille + 8;
     int h = recente ? 19 : 13;
-    if (x + largChip > x0 + larg - 6) { x = x0 + 6; y += hLigne + 3; hLigne = 0; }
-    if (y + h > 52) break;
+    if (x + largChip > 236) { x = 6; y += hLigne + 3; hLigne = 0; }
+    if (y + h > 31) break;                       // Une seule zone : la barre
     tft.drawRect(x, y, largChip, h, C_JAUNE);
     tft.setTextSize(taille);
     tft.setTextColor(recente ? C_JAUNE : 0xFFFF, fondRouge);
@@ -1303,10 +1294,6 @@ void dessinerPopUpAlarme() {
     x += largChip + 4;
     if (h > hLigne) hLigne = h;
   }
-  tft.setTextSize(1);
-  tft.setTextColor(C_JAUNE, fondRouge);
-  tft.setCursor(x0 + 6, 56);
-  tft.print(F("CLIC: ALERTES | LONG: SON"));
 }
 
 void dessinerBoutonPopupMemoire(byte k) {   // Un seul bouton MEM (rotation)
@@ -1341,7 +1328,8 @@ void dessinerPopupMemoire() {
 }
 
 void dessinerPopupSiVisible() {
-  if (ecranNoir || confirmation != CONF_NONE || (page == PAGE_ALERTES && !profondeur)) return;
+  // v65 : la popup est au-dessus de tout, sur toutes les pages.
+  if (ecranNoir || confirmation != CONF_NONE) return;
   if (popupAlarmeVisible()) dessinerPopUpAlarme();
 }
 
@@ -1349,22 +1337,13 @@ void dessinerPopupSiVisible() {
 //  SECTION PAGE ACCUEIL
 // ===========================================================================
 void dessinerBateau() {
-  // v64 : l'ACCUEIL utilise la MEME barre standard que toutes les pages
-  // (numero de page, icone, heure, titre surligne, carres alarme/memoire).
-  tft.fillRect(0, 34, 240, 18, C_NUIT);
-  tft.fillRect(0, 51, 240, 1, C_TURQ);
+  // v65 : plus d'heure, plus de date, plus de ligne graphique sous la barre :
+  // la barre standard seule en tete, les 4 cartes agrandies occupent l'ecran.
   dessinerBandeau(T_PACCUEIL, dessinerIconeGauge, C_MENTHE);
-  tft.setTextSize(1);
-  tft.setTextColor(C_MENTHE, C_NUIT);
-  tft.setCursor(33, 38);
-  char b[14];
-  snprintf(b, sizeof(b), "%02d/%02d/%04d", d.jour, d.mois, d.annee);
-  tft.print(b);
-  dessinerVague(56, C_TURQ);
 }
 
 void dessinerBarreSeuil(int x, int y, byte ins) {
-  const int xb = x + 3, yb = y + 35, wb = 105, hb = 3;   // Ligne 3 de la carte
+  const int xb = x + 3, yb = y + 43, wb = 113, hb = 3;   // Ligne 3 (v65)
   float seuil = courant->seuilAlarme[ins] / 10.0f;
   float v = valeurInstrument(ins);
   bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
@@ -1391,7 +1370,7 @@ void dessinerEnteteCarte(int x, int y, byte ins) {
     snprintf(seuilTxt, sizeof(seuilTxt), "%s%s", s, un);
   }
   int wSeuil = strlen(seuilTxt) * 6;
-  int wTitre = 105 - (wSeuil ? wSeuil + 4 : 0);
+  int wTitre = 113 - (wSeuil ? wSeuil + 4 : 0);   // v65 : carte 119 de large
   char nom[12];
   lireNomInstrument(ins, nom, sizeof(nom));
   tft.setTextSize(1);
@@ -1403,18 +1382,19 @@ void dessinerEnteteCarte(int x, int y, byte ins) {
   for (int c = 0; c < lon && c < maxC; c++) tft.print(nom[c]);
   if (wSeuil) {
     tft.setTextColor(C_ORANGE, C_PANNEAU);
-    tft.setCursor(x + 108 - wSeuil, y + 2);
+    tft.setCursor(x + 116 - wSeuil, y + 2);
     tft.print(seuilTxt);
   }
 }
 
 void dessinerCarteFond(int x, int y, byte ins) {
-  tft.fillRoundRect(x, y, 111, 49, 7, C_PANNEAU);   // Carte 49 px : 4 lignes
-  tft.drawRoundRect(x, y, 111, 49, 7, C_LIGNE);
-  tft.fillRect(x + 3, y + 1, 105, 10, C_PANNEAU);   // L1 : nom + seuil
+  // v65 : carte agrandie 119 x 56, collee aux bords (2 colonnes x 2 lignes)
+  tft.fillRoundRect(x, y, 119, 56, 7, C_PANNEAU);
+  tft.drawRoundRect(x, y, 119, 56, 7, C_LIGNE);
+  tft.fillRect(x + 3, y + 1, 113, 10, C_PANNEAU);   // L1 : nom + seuil
   dessinerEnteteCarte(x, y, ins);
-  tft.fillRect(x + 3, y + 11, 105, 24, C_PANNEAU);  // L2 : grande valeur
-  tft.fillRect(x + 3, y + 38, 105, 9, C_PANNEAU);   // L4 : moyennes
+  tft.fillRect(x + 3, y + 11, 113, 32, C_PANNEAU);  // L2 : grande valeur
+  tft.fillRect(x + 3, y + 46, 113, 9, C_PANNEAU);   // L4 : moyennes
   dessinerBarreSeuil(x, y, ins);                    // L3 : barre de seuil
 }
 
@@ -1431,26 +1411,27 @@ void majValeurCarte(byte slot, bool force) {
   uint16_t h = 0;
   for (const char* p = moy; *p; p++) h = h * 31 + (uint8_t)*p;
   if (force || scaled != anciennes[slot] || h != empreinteMoy[slot]) {
-    int x = (slot % 2 == 0) ? 7 : 122, y = (slot < 2) ? 72 : 124;
-    tft.fillRect(x + 3, y + 11, 105, 24, C_PANNEAU);
+    // v65 : cartes agrandies, collees aux bords (2 x 2)
+    int x = (slot % 2 == 0) ? 0 : 121, y = (slot < 2) ? 38 : 98;
+    tft.fillRect(x + 3, y + 11, 113, 32, C_PANNEAU);
     char nb[14], ul[8];
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteLongInstrument((byte)ins, ul, sizeof(ul));
-    tft.setTextSize(2);
+    tft.setTextSize(3);                       // v65 : valeur plus lisible
     tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_BLANC, C_PANNEAU);
-    tft.setCursor(x + 10, y + 13);
+    tft.setCursor(x + 8, y + 14);
     tft.print(nb);
     tft.setTextSize(1);
     tft.setTextColor(C_GRIS, C_PANNEAU);
-    tft.setCursor(tft.getCursorX() + 3, y + 20);
+    tft.setCursor(tft.getCursorX() + 3, y + 30);
     tft.print(ul);
     // Ligne 4 : MOYENNES en bas a droite, SOUS la barre de seuil
     tft.setTextSize(1);
     tft.setTextColor(C_BLEU, C_PANNEAU);
-    int xm = x + 108 - (int)strlen(moy) * 6;
+    int xm = x + 116 - (int)strlen(moy) * 6;
     if (xm < x + 4) xm = x + 4;
-    tft.fillRect(x + 3, y + 38, 105, 9, C_PANNEAU);
-    tft.setCursor(xm, y + 39);
+    tft.fillRect(x + 3, y + 46, 113, 9, C_PANNEAU);
+    tft.setCursor(xm, y + 47);
     tft.print(moy);
     empreinteMoy[slot] = h;
     dessinerBarreSeuil(x, y, (byte)ins);
@@ -1575,11 +1556,11 @@ void majAccueil() {
   static int oldMasters = -1;
   static byte oldGrappe = 255;
   bool force = forceAccueil;
-  bool popupVisible = popupAlarmeVisible();
 
   for (byte i = 0; i < 4; i++) {
     if (instrumentsAccueil[i] < 0) continue;
-    int x = (i % 2 == 0) ? 7 : 122, y = (i < 2) ? 72 : 124;
+    // v65 : cartes agrandies, collées aux bords de l'ecran (2 x 2)
+    int x = (i % 2 == 0) ? 0 : 121, y = (i < 2) ? 38 : 98;
     if (force) dessinerCarteFond(x, y, (byte)instrumentsAccueil[i]);
     majValeurCarte(i, force);
   }
@@ -1621,17 +1602,7 @@ void majAccueil() {
   int masters = masterVeille | (masterNav << 1) | (masterConfort << 2) | (feuxActif << 3);
   if (force || masters != oldMasters) { dessinerIndicateurs(); oldMasters = masters; }
 
-  static int minuteAffichee = -1;
-  if ((force || minuteAffichee != d.minute) && !popupVisible) {
-    tft.fillRect(31, 35, 150, 10, C_NUIT);
-    tft.setTextSize(1);
-    tft.setTextColor(C_MENTHE, C_NUIT);
-    tft.setCursor(33, 37);
-    char b[16];
-    snprintf(b, sizeof(b), "%02d:%02d  %02d/%02d", d.heure, d.minute, d.jour, d.mois);
-    tft.print(b);
-    minuteAffichee = d.minute;
-  }
+  // v65 : plus d'heure ni de date sur l'accueil (retires de la barre).
   forceAccueil = false;
 }
 
@@ -2459,8 +2430,8 @@ void dessinerMenuFond() {
 
 void dessinerMenu() {
   dessinerMenuFond();
-  bool surAlertes = (!profondeur && page == PAGE_ALERTES);
-  if (!ecranNoir && confirmation == CONF_NONE && popupAlarmeVisible() && !surAlertes)
+  // v65 : la popup d'alarme s'affiche sur TOUTES les pages, y compris ALERTES.
+  if (!ecranNoir && confirmation == CONF_NONE && popupAlarmeVisible())
     dessinerPopUpAlarme();
 }
 
@@ -2598,7 +2569,10 @@ void rafraichirInfosModifiees() {
 }
 
 void majTextesDefilants() {
-  if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker || fonPickerActive) return;
+  // v65 : la popup d'alarme remplace la barre d'en-tete : AUCUN rafraichissement
+  // du bandeau ni des badges tant qu'elle est visible (elle est au-dessus de tout).
+  if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker
+      || fonPickerActive || popupAlarmeVisible()) return;
 
   // v62/v63 : badge page — flash violet apres un clic / changement de page,
   // et CLIGNOTEMENT tant que le bouton est maintenu (retour visuel de la
@@ -2611,8 +2585,7 @@ void majTextesDefilants() {
 
   // v64 : PLUS de scrolling de titre. Le bandeau est statique : on ne le
   // rafraichit que si la minute a change (heure) ou si l'etat de selection
-  // du titre a change (entree/sortie de sous-menu). Ce bloc passe avant les
-  // retours precoces : le bandeau vit aussi sous la popup et sur ALERTES.
+  // du titre a change (entree/sortie de sous-menu).
   static byte derniereMinute = 0xFF;
   static bool dernierSelTitre = false;
   bool selTitre = (profondeur == 0 && !alarmeMenuOuvert);
@@ -2624,7 +2597,6 @@ void majTextesDefilants() {
   }
 
   if (page == PAGE_ALERTES && !profondeur) return;
-  if (popupAlarmeVisible()) return;
   appliquerPaletteActive();
 
   if (!profondeur && page == PAGE_ACCUEIL) {
