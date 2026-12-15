@@ -52,17 +52,54 @@ void simulerMachine(float t) {
   d.carburant = 35.0f;
 }
 
+// ---------------------------------------------------------------------------
+//  NOUVEAU v60 : capteurs NMEA 2000 simules (20 fonctions supplementaires).
+//  Chaque PGN du bus est remplace par une valeur fictive plausible : le jour
+//  ou le vrai bus sera branche, seule cette fonction changera.
+// ---------------------------------------------------------------------------
+void simulerNMEA2000(float t) {
+  // PGN 127488/127489 : moteur (RPM, temperature, pression huile, alternateur)
+  d.rpm   = 1500.0f + 400.0f * sin(t / 13.0f);
+  d.tMot  = 78.0f + 4.0f * sin(t / 97.0f);
+  d.pHuil = 3.2f + 0.4f * sin(t / 29.0f);
+  d.vAlt  = 14.2f + 0.2f * sin(t / 37.0f);
+  // PGN 130310/130311/130312 : meteo et ambiance
+  d.tAir  = 18.0f + 3.0f * sin(t / 230.0f);
+  d.pAtmo = 1013.0f + 6.0f * sin(t / 310.0f);
+  d.humi  = 65.0f + 8.0f * sin(t / 140.0f);
+  d.tFri  = 4.0f + 1.5f * sin(t / 180.0f);
+  // PGN 127505 : niveaux de liquides
+  d.eauPot = 70.0f + 15.0f * sin(t / 400.0f);
+  // PGN 127245/127257 : safran, gite, tangage
+  d.saf  = 10.0f * sin(t / 23.0f);
+  d.gite = 12.0f * sin(t / 21.0f);
+  d.tang = 4.0f * sin(t / 15.0f);
+  // PGN 128275 : loch (distance totale cumulee, ~4.5 nd moyens)
+  d.logm = 1240.0f + t * 0.00125f;
+  // PGN 129291 : derive (courant)
+  d.derive = 0.8f + 0.5f * sin(t / 45.0f);
+  // PGN 127508 : temperature batteries
+  d.tBat = 28.0f + 2.0f * sin(t / 260.0f);
+  // Courants solaire / eolien (coherents avec les puissances simulees)
+  d.iPV  = d.pPV / (d.v200 > 1.0f ? d.v200 : 12.0f);
+  d.iEol = d.pEol / (d.v200 > 1.0f ? d.v200 : 12.0f);
+  // PGN 130577 : route fond (COG) ; PGN 130306 : vent vrai
+  d.route    = d.cap + 5.0f * sin(t / 17.0f);
+  d.ventVrai = 14.0f + 6.0f * sin(t / 23.0f);
+}
+
 void lireDonnees() {
 #if SIMULATION_ACTIVEE
   float t = millis() / 1000.0f;
   simulerHorloge(); simulerGPS(t); simulerMeteo(t);
   simulerNavigation(t); simulerEnergie(t); simulerMachine(t);
+  simulerNMEA2000(t);
 #endif
 }
 
 // ---------------------------------------------------------------------------
 //  INSTRUMENTS : table unique en FLASH (PROGMEM).
-//  Ajouter un instrument = une ligne ici + un champ dans struct Donnees.
+//  Ajouter une fonction = une ligne ici + un champ dans struct Donnees.
 // ---------------------------------------------------------------------------
 const char IN_VENT[]    PROGMEM = "VENT";
 const char IN_ANGLE[]   PROGMEM = "ANGLE";
@@ -76,14 +113,40 @@ const char IN_CHARGE[]  PROGMEM = "CHARGE";
 const char IN_BMOT[]    PROGMEM = "BATT MOTEUR";
 const char IN_SOL[]     PROGMEM = "SOLAIRE";
 const char IN_EOL[]     PROGMEM = "EOLIEN";
+const char IN_RPM[]     PROGMEM = "RPM";
+const char IN_TMOT[]    PROGMEM = "TMOTEUR";
+const char IN_HUILE[]   PROGMEM = "HUILE";
+const char IN_VALT[]    PROGMEM = "VALT";
+const char IN_TAIR[]    PROGMEM = "TAIR";
+const char IN_BARO[]    PROGMEM = "BARO";
+const char IN_HUMI[]    PROGMEM = "HUMID";
+const char IN_TFRI[]    PROGMEM = "TFRIGO";
+const char IN_EAUP[]    PROGMEM = "EAUPOT";
+const char IN_CARB[]    PROGMEM = "CARBURANT";
+const char IN_SAF[]     PROGMEM = "SAFRAN";
+const char IN_GITE[]    PROGMEM = "GITE";
+const char IN_TANG[]    PROGMEM = "TANGAGE";
+const char IN_LOG[]     PROGMEM = "LOG";
+const char IN_DERI[]    PROGMEM = "DERIVE";
+const char IN_TBATT[]   PROGMEM = "TBATT";
+const char IN_ISOL[]    PROGMEM = "COUR SOL";
+const char IN_IEOL[]    PROGMEM = "COUR EOL";
+const char IN_ROUTE[]   PROGMEM = "ROUTE";
+const char IN_VVRAI[]   PROGMEM = "VENTVRAI";
+
 const char UN_ND[]  PROGMEM = "nd";   const char UN_DG[]  PROGMEM = "dg";
 const char UN_M[]   PROGMEM = "m";    const char UN_C[]   PROGMEM = "C";
 const char UN_V[]   PROGMEM = "V";    const char UN_A[]   PROGMEM = "A";
 const char UN_PC[]  PROGMEM = "%";    const char UN_W[]   PROGMEM = "W";
+const char UN_RPM[] PROGMEM = "rpm";  const char UN_BAR[] PROGMEM = "bar";
+const char UN_HPA[] PROGMEM = "hPa";  const char UN_NM[]  PROGMEM = "nm";
+
 const char UL_ND[]   PROGMEM = "nd";   const char UL_DG[]   PROGMEM = "dg";
 const char UL_M[]    PROGMEM = "m";    const char UL_C[]    PROGMEM = "C";
 const char UL_VOLT[] PROGMEM = "Volt"; const char UL_AMP[]  PROGMEM = "Amp";
 const char UL_PC[]   PROGMEM = "%";    const char UL_WATT[] PROGMEM = "Watt";
+const char UL_RPM[]  PROGMEM = "tr/mn";const char UL_BAR[]  PROGMEM = "bar";
+const char UL_HPA[]  PROGMEM = "hPa";  const char UL_NM[]   PROGMEM = "milles";
 
 float lireVent()   { return d.vent;  }  float lireAngle()  { return d.angle; }
 float lireVitesse(){ return d.vitesse;}  float lireFond()   { return d.fond;  }
@@ -91,6 +154,16 @@ float lireCap()    { return d.cap;   }  float lireEau()    { return d.tEau;  }
 float lireV200()   { return d.v200;  }  float lireCourant(){ return d.i200;  }
 float lireCharge() { return d.soc;   }  float lireVMot()   { return d.vMot;  }
 float lireSolaire(){ return d.pPV;   }  float lireEolien() { return d.pEol;  }
+float lireRpm()    { return d.rpm;   }  float lireTMot()   { return d.tMot;  }
+float lireHuil()   { return d.pHuil; }  float lireVAlt()   { return d.vAlt;  }
+float lireTAir()   { return d.tAir;  }  float lireAtmo()   { return d.pAtmo; }
+float lireHumi()   { return d.humi;  }  float lireTFri()   { return d.tFri;  }
+float lireEAuP()   { return d.eauPot;}  float lireSaf()    { return d.saf;   }
+float lireGite()   { return d.gite;  }  float lireTang()   { return d.tang;  }
+float lireLog()    { return d.logm;  }  float lireDeri()   { return d.derive;}
+float lireTBatt()  { return d.tBat;  }  float lireIPV()    { return d.iPV;   }
+float lireIEol()   { return d.iEol;  }  float lireRoute()  { return d.route; }
+float lireVVrai()  { return d.ventVrai; }
 
 typedef float (*LireFn)();
 
@@ -103,23 +176,46 @@ struct Instrument {
   LireFn lire;
 };
 
-const Instrument INST[12] PROGMEM = {
-  {IN_VENT,    UN_ND, UL_ND,   1,    250,    0,  600,  &lireVent   },
-  {IN_ANGLE,   UN_DG, UL_DG,   0,    900,    0, 3600,  &lireAngle  },
-  {IN_VITESSE, UN_ND, UL_ND,   1,     20,    0,  300,  &lireVitesse},
-  {IN_PROF,    UN_M,  UL_M,    1,     30,    0, 3600,  &lireFond   },
-  {IN_CAP,     UN_DG, UL_DG,   0,   3600,    0, 3600,  &lireCap    },
-  {IN_EAU,     UN_C,  UL_C,    1,    800, -100,  500,  &lireEau    },
-  {IN_B200,    UN_V,  UL_VOLT, 1,    118,   90,  160,  &lireV200   },
-  {IN_COUR,    UN_A,  UL_AMP,  1,    100, -300,  300,  &lireCourant},
-  {IN_CHARGE,  UN_PC, UL_PC,   0,    200,    0, 1000,  &lireCharge },
-  {IN_BMOT,    UN_V,  UL_VOLT, 1,    118,   90,  160,  &lireVMot   },
-  {IN_SOL,     UN_W,  UL_WATT, 0,      0,    0, 5000,  &lireSolaire},
-  {IN_EOL,     UN_W,  UL_WATT, 0,      0,    0, 5000,  &lireEolien }
+const Instrument INST[NB_FONCTIONS] PROGMEM = {
+  // --- 12 fonctions historiques ---
+  {IN_VENT,    UN_ND,  UL_ND,   1,   250,     0,   600,  &lireVent   },
+  {IN_ANGLE,   UN_DG,  UL_DG,   0,   900,     0,  3600,  &lireAngle  },
+  {IN_VITESSE, UN_ND,  UL_ND,   1,    20,     0,   300,  &lireVitesse},
+  {IN_PROF,    UN_M,   UL_M,    1,    30,     0,  3600,  &lireFond   },
+  {IN_CAP,     UN_DG,  UL_DG,   0,  3600,     0,  3600,  &lireCap    },
+  {IN_EAU,     UN_C,   UL_C,    1,   800,  -100,   500,  &lireEau    },
+  {IN_B200,    UN_V,   UL_VOLT, 1,   118,    90,   160,  &lireV200   },
+  {IN_COUR,    UN_A,   UL_AMP,  1,   100,  -300,   300,  &lireCourant},
+  {IN_CHARGE,  UN_PC,  UL_PC,   0,   200,     0,  1000,  &lireCharge },
+  {IN_BMOT,    UN_V,   UL_VOLT, 1,   118,    90,   160,  &lireVMot   },
+  {IN_SOL,     UN_W,   UL_WATT, 0,     0,     0,  5000,  &lireSolaire},
+  {IN_EOL,     UN_W,   UL_WATT, 0,     0,     0,  5000,  &lireEolien },
+  // --- 20 fonctions NMEA 2000 simulees ---
+  {IN_RPM,   UN_RPM, UL_RPM,   0,  3000,     0,  6000,  &lireRpm    },
+  {IN_TMOT,  UN_C,   UL_C,     0,   900,     0,  1500,  &lireTMot   },
+  {IN_HUILE, UN_BAR, UL_BAR,   1,    10,     0,   100,  &lireHuil   },
+  {IN_VALT,  UN_V,   UL_VOLT,  1,   135,   100,   180,  &lireVAlt   },
+  {IN_TAIR,  UN_C,   UL_C,     0,   400,  -100,   600,  &lireTAir   },
+  {IN_BARO,  UN_HPA, UL_HPA,   0,   980,   900,  1100,  &lireAtmo   },
+  {IN_HUMI,  UN_PC,  UL_PC,    0,   900,     0,  1000,  &lireHumi   },
+  {IN_TFRI,  UN_C,   UL_C,     1,    80,  -200,   300,  &lireTFri   },
+  {IN_EAUP,  UN_PC,  UL_PC,    0,   200,     0,  1000,  &lireEAuP   },
+  {IN_CARB,  UN_PC,  UL_PC,    0,   150,     0,  1000,  0           },
+  {IN_SAF,   UN_DG,  UL_DG,    0,   350,     0,   900,  &lireSaf    },
+  {IN_GITE,  UN_DG,  UL_DG,    0,   300,     0,   900,  &lireGite   },
+  {IN_TANG,  UN_DG,  UL_DG,    0,   150,     0,   500,  &lireTang   },
+  {IN_LOG,   UN_NM,  UL_NM,    1,     0,     0, 30000,  &lireLog    },
+  {IN_DERI,  UN_ND,  UL_ND,    1,    30,     0,   100,  &lireDeri   },
+  {IN_TBATT, UN_C,   UL_C,     0,   450,     0,   600,  &lireTBatt  },
+  {IN_ISOL,  UN_A,   UL_AMP,   1,     0,  -300,   300,  &lireIPV    },
+  {IN_IEOL,  UN_A,   UL_AMP,   1,     0,  -300,   300,  &lireIEol   },
+  {IN_ROUTE, UN_DG,  UL_DG,    0,  3600,     0,  3600,  &lireRoute  },
+  {IN_VVRAI, UN_ND,  UL_ND,    1,   300,     0,   600,  &lireVVrai  }
 };
 
 float valeurInstrument(byte i) {
   LireFn f = (LireFn)pgm_read_word(&INST[i].lire);
+  if (!f) return d.carburant;        // CARBURANT lit directement la donnee
   return f();
 }
 void lireNomInstrument(byte i, char* buf, byte n) {
@@ -140,21 +236,21 @@ int16_t seuilMiniInstrument(byte i)   { return (int16_t)pgm_read_word(&INST[i].s
 int16_t seuilMaxiInstrument(byte i)   { return (int16_t)pgm_read_word(&INST[i].sMaxi); }
 
 // ---------------------------------------------------------------------------
-//  MOYENNES GLISSANTES
+//  MOYENNES GLISSANTES (toutes les NB_FONCTIONS fonctions)
 // ---------------------------------------------------------------------------
-long moySomme1[12];              // Somme des 60 dernieres secondes
-int moyCnt1 = 0;                 // Compteur de la fenetre 1 minute
-int16_t moyMinute[12][30];       // 30 dernieres moyennes-minute (fenetre 30 min)
+long moySomme1[NB_FONCTIONS];              // Somme des 60 dernieres secondes
+int moyCnt1 = 0;                           // Compteur de la fenetre 1 minute
+int16_t moyMinute[NB_FONCTIONS][30];       // 30 dernieres moyennes-minute
 byte moyMinPos = 0, moyMinCount = 0;
-int16_t moyDemieHeure[12][6];    // 6 dernieres moyennes-30min (fenetre 3 h)
+int16_t moyDemieHeure[NB_FONCTIONS][6];    // 6 dernieres moyennes-30min (3 h)
 byte moyDemiPos = 0, moyDemiCount = 0;
 byte moyMinutesFermees = 0;
 unsigned long tMoyenne = 0;
-int16_t minInstrument[12];       // Mini historique (32000 = jamais mesure)
-int16_t maxInstrument[12];       // Maxi historique
+int16_t minInstrument[NB_FONCTIONS];       // Mini historique (32000 = jamais)
+int16_t maxInstrument[NB_FONCTIONS];       // Maxi historique
 
 void initMoyennes() {
-  for (byte i = 0; i < 12; i++) {
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
     moySomme1[i] = 0;
     for (byte k = 0; k < 30; k++) moyMinute[i][k] = 0;
     for (byte k = 0; k < 6; k++) moyDemieHeure[i][k] = 0;
@@ -166,7 +262,7 @@ void initMoyennes() {
 }
 
 void cumulerMoyennes() { // Tourne chaque seconde, VEILLE COMPRISE
-  for (byte i = 0; i < 12; i++) {
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
     int v10 = constrain((int)lround(valeurInstrument(i) * 10.0f), -30000, 30000);
     moySomme1[i] += v10;
     if (v10 < minInstrument[i]) minInstrument[i] = v10;
@@ -175,7 +271,7 @@ void cumulerMoyennes() { // Tourne chaque seconde, VEILLE COMPRISE
   moyCnt1++;
   if (moyCnt1 < 60) return;
 
-  for (byte i = 0; i < 12; i++) {
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
     moyMinute[i][moyMinPos] = (int16_t)constrain((int)(moySomme1[i] / moyCnt1), -32000, 32000);
     moySomme1[i] = 0;
   }
@@ -185,7 +281,7 @@ void cumulerMoyennes() { // Tourne chaque seconde, VEILLE COMPRISE
   moyMinutesFermees++;
 
   if (moyMinutesFermees % 30 == 0) {   // Une fenetre de 3 h = 6 tranches de 30 min
-    for (byte i = 0; i < 12; i++) {
+    for (byte i = 0; i < NB_FONCTIONS; i++) {
       long s = 0;
       for (byte k = 0; k < moyMinCount; k++) s += moyMinute[i][k];
       moyDemieHeure[i][moyDemiPos] = (int16_t)constrain((int)(s / moyMinCount), -32000, 32000);
@@ -196,7 +292,7 @@ void cumulerMoyennes() { // Tourne chaque seconde, VEILLE COMPRISE
 }
 
 bool moyenneDispo(byte ins, byte fen) {
-  if (ins >= 12) return false;
+  if (ins >= NB_FONCTIONS) return false;
   if (fen == 0) return moyCnt1 > 0;
   if (fen == 1) return moyMinCount > 0;
   return moyDemiCount > 0;
@@ -225,7 +321,7 @@ void construireMoyennesTxt(byte ins, char* out, size_t n) {
 }
 
 void construireMinMaxTxt(byte ins, char* out, size_t n) {
-  if (minInstrument[ins] >= 32000) { strcpy(out, "MIN --  MAX --"); return; }
+  if (ins >= NB_FONCTIONS || minInstrument[ins] >= 32000) { strcpy(out, "MIN --  MAX --"); return; }
   char sn[8], sx[8];
   dtostrf(minInstrument[ins] / 10.0f, 1, decimalesInstrument(ins), sn);
   dtostrf(maxInstrument[ins] / 10.0f, 1, decimalesInstrument(ins), sx);
@@ -235,7 +331,7 @@ void construireMinMaxTxt(byte ins, char* out, size_t n) {
 // ---- Instantane : le pont vers le bloc memoire ----
 void capteursExporterMoyennes(InstantaneMoyennes &out) {
   out.seq = 0;   // Le bloc memoire posera le numero d'ordre
-  for (byte i = 0; i < 12; i++) {
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
     out.moy30[i]  = (int16_t)lround(lireMoyenne(i, 1) * 10.0f);   // 0 si vide
     out.moy180[i] = (int16_t)lround(lireMoyenne(i, 2) * 10.0f);
     out.mins[i] = minInstrument[i];
@@ -244,15 +340,15 @@ void capteursExporterMoyennes(InstantaneMoyennes &out) {
 }
 
 void capteursImporterMoyennes(const InstantaneMoyennes &in) {
-  for (byte i = 0; i < 12; i++) {
-    if (in.mins[i] >= 32000) continue;         // Instrument jamais mesure
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
+    if (i >= NB_FONCTIONS || in.mins[i] >= 32000) continue;  // Jamais mesuree
     // Fenetre 1 minute : on la laisse se reconstruire toute seule (60 s).
     // Fenetre 30 min : on "tapisse" les 30 cases avec la valeur restauree,
     // les nouvelles minutes la dilueront progressivement.
     for (byte k = 0; k < 30; k++) moyMinute[i][k] = in.moy30[i];
-    moyMinPos = 0; moyMinCount = 30;
+    if (i == 0) { moyMinPos = 0; moyMinCount = 30; }
     for (byte k = 0; k < 6; k++) moyDemieHeure[i][k] = in.moy180[i];
-    moyDemiPos = 0; moyDemiCount = 6;
+    if (i == 0) { moyDemiPos = 0; moyDemiCount = 6; }
     minInstrument[i] = in.mins[i];
     maxInstrument[i] = in.maxs[i];
   }
@@ -266,24 +362,28 @@ bool silenceAlarmeJusquaNouvelle = false;
 unsigned long finSilenceAlarme = 0;
 bool alarmeAcquitee = false;
 int8_t alerteRecente = -1;
-int masqueAlarmePrecedent = 0;
+uint32_t masqueAlarmePrecedent = 0;
 
 bool enAlerte(byte i) {
-  if (i >= 12 || !(courant->alarmesMasque & (1U << i))) return false;
+  if (i >= NB_FONCTIONS) return false;
+  if (!(masqueFonctions & (1UL << i))) return false;        // Fonction desactivee
+  if (!(courant->alarmesMasque & (1UL << i))) return false; // Non surveillee
   float seuil = courant->seuilAlarme[i] / 10.0f;
   float v = valeurInstrument(i);
-  return (courant->seuilBasMasque & (1U << i)) ? (v < seuil) : (v > seuil);
+  return (courant->seuilBasMasque & (1UL << i)) ? (v < seuil) : (v > seuil);
 }
 
-int causeAlarme() {
-  int m = 0;
-  if (caleBab || caleTri) m |= 1;
-  for (byte i = 0; i < 12; i++) if (enAlerte(i)) m |= (1 << (i + 1));
+uint32_t causeAlarme() {           // Un bit par fonction, SANS les cales
+  uint32_t m = 0;
+  for (byte i = 0; i < NB_FONCTIONS; i++) if (enAlerte(i)) m |= (1UL << i);
   return m;
 }
 
+bool alerteCales() { return caleBab || caleTri; }
+bool alerteQuelconque() { return alerteCales() || (causeAlarme() != 0); }
+
 bool popupAlarmeVisible() {
-  return courant->alarmesActives && (causeAlarme() != 0) && !silenceAlarmeJusquaNouvelle;
+  return courant->alarmesActives && alerteQuelconque() && !silenceAlarmeJusquaNouvelle;
 }
 
 void basculerSilenceAlarme() {

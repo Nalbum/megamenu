@@ -90,7 +90,7 @@ void setLed(int r, int v, int b) {
 
 void animerLed() {
   unsigned long t = millis();
-  if (causeAlarme()) {
+  if (alerteQuelconque()) {
     setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
   } else if (ecranNoir) {
     setLed(0, 0, 0);
@@ -123,19 +123,24 @@ int lireCrans() {
   return c;
 }
 
-int lireBouton() {                 // 0=rien 1=clic court 2=appui long (1,5 s)
-  static bool brut = HIGH, stable = HIGH, longFait = false;
+int lireBouton() {   // 0=rien  1=clic court  2=mi-long (au relachement, 1,5 s)
+                     // 3=appui 3 s SANS relachement (agit pendant l'appui)
+  static bool brut = HIGH, stable = HIGH, tresFait = false;
   static unsigned long tCh = 0, tApp = 0;
   bool lu = digitalRead(ENC_SW);
   if (lu != brut) { brut = lu; tCh = millis(); }
   if (millis() - tCh > 25 && brut != stable) {
     stable = brut;
-    if (stable == LOW) { tApp = millis(); longFait = false; }
-    else if (!longFait) return 1;
+    if (stable == LOW) { tApp = millis(); tresFait = false; }  // Debut d'appui
+    else if (!tresFait) {
+      // Relachement : mi-long si l'appui a depasse 1,5 s, sinon clic court
+      return (millis() - tApp > 1500) ? 2 : 1;
+    }
+    // tresFait : le geste "3 s" a deja agi, le relachement ne fait plus rien
   }
-  if (stable == LOW && !longFait && millis() - tApp > 1500) {
-    longFait = true;
-    return 2;
+  if (stable == LOW && !tresFait && millis() - tApp > 3000) {
+    tresFait = true;
+    return 3;                       // Tres long : declenche SANS relachement
   }
   return 0;
 }
@@ -237,23 +242,33 @@ void loop() {
 
   if (btn || cr) {
     tGeste = millis();
-    if (btn == 2) {                                 // APPUI LONG (1,5 s)
-      if (popupAlarmeVisible() && !pageAlertes) {
-        basculerSilenceAlarme();
-        dessinerMenu();
-      } else if (pageAlertes) {
-        basculerSilenceAlarme();                    // long = couper le son
-        dessinerPageAlertes();
-      } else if (!profondeur && page == PAGE_ACCUEIL && !pagePicker && !homePicker
-                 && confirmation == CONF_NONE && !popupMemoire) {
-        pageAlertes = true;                         // long accueil = ALERTES
-        dessinerMenu();
-      } else {
-        retourAccueil();
-      }
+    if (btn == 3) {                                 // APPUI 3 S (sans relacher)
+      ecranNoir = false;
+      bip(150, max(courant->volumeAlarme, 6), 900); // Bip grave : accueil force
+      fermerEcrans();
+      page = PAGE_ACCUEIL;                          // Retour OBLIGATOIRE accueil
+      dessinerMenu();
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
+    } else if (btn == 2) {                          // MI-LONG relache (1,5 s)
+      bip(60, max(courant->volumeClic, 2), 1500);   // Bip de confirmation
+      bool surAlertes = (!profondeur && page == PAGE_ALERTES);
+      if (popupAlarmeVisible() && !surAlertes) {
+        basculerSilenceAlarme();                    // Popup : couper/remettre le son
+        dessinerMenu();
+      } else if (surAlertes) {
+        basculerSilenceAlarme();                    // Page ALERTES : couper le son
+        dessinerPageAlertes();
+      } else if (!profondeur && (page == PAGE_ACCUEIL || page == PAGE_ALARMES)) {
+        fermerEcrans();
+        page = PAGE_ALERTES;                        // Pages ACCUEIL/ALARMES -> ALERTES
+        dessinerMenu();
+      } else if (profondeur > 0) {
+        if (profondeur > 1) profondeur--;           // Menus : retour au niveau
+        else profondeur = 0;                        // 1er niveau : page principale
+        dessinerMenu();
+      }
     } else {
       if (btn == 1) actionClic();
       else if (cr) actionTourner(cr);
@@ -270,8 +285,8 @@ void loop() {
   }
 
   // ---- Suivi des alertes : dessins CIBLES ----
-  int masqueAlarmeActuel = causeAlarme();
-  int nouvellesAlarmes = masqueAlarmeActuel & ~masqueAlarmePrecedent;
+  uint32_t masqueAlarmeActuel = causeAlarme();
+  uint32_t nouvellesAlarmes = masqueAlarmeActuel & ~masqueAlarmePrecedent;
   bool changementEtatAlarme = (masqueAlarmeActuel != masqueAlarmePrecedent);
 
   if (nouvellesAlarmes) {
@@ -279,8 +294,8 @@ void loop() {
     finSilenceAlarme = 0;
     alarmeAcquitee = false;
     alerteRecente = 0;
-    for (byte i = 0; i < 12; i++)
-      if (nouvellesAlarmes & (1 << (i + 1))) { alerteRecente = i + 1; break; }
+    for (byte i = 0; i < NB_FONCTIONS; i++)
+      if (nouvellesAlarmes & (1UL << i)) { alerteRecente = i + 1; break; }
   }
   if (silenceAlarmeJusquaNouvelle && !masqueAlarmeActuel) {
     silenceAlarmeJusquaNouvelle = false;
@@ -301,7 +316,7 @@ void loop() {
     dessinerTriangleAlerte();
     if (popupAlarmeVisible() && popupEtaitVisible) {
       dessinerPopUpAlarme();
-    } else if (pageAlertes) {
+    } else if (!profondeur && page == PAGE_ALERTES) {
       dessinerPageAlertes();
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (alarmeMenuOuvert && !editionAlarme) {
@@ -316,14 +331,15 @@ void loop() {
   }
   masqueAlarmePrecedent = masqueAlarmeActuel;
 
-  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible && !pageAlertes) {
+  bool surAlertes = (!profondeur && page == PAGE_ALERTES);
+  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible && !surAlertes) {
     dessinerPopUpAlarme();
   }
   if (ecranNoir || (!popupAlarmeVisible() && popupEtaitVisible)) {
-    if (!ecranNoir && !pageAlertes) dessinerMenu();
+    if (!ecranNoir && !surAlertes) dessinerMenu();
     popupEtaitVisible = false;
   } else {
-    popupEtaitVisible = popupAlarmeVisible() && !pageAlertes;
+    popupEtaitVisible = popupAlarmeVisible() && !surAlertes;
   }
 
   if (masqueAlarmeActuel && courant->alarmesActives && !silenceAlarmeJusquaNouvelle
@@ -344,11 +360,11 @@ void loop() {
   if (millis() - tMaj > 1000 && !ecranNoir) {
     tMaj = millis();
     if (confirmation != CONF_NONE || popupMemoire
-        || (popupAlarmeVisible() && !pageAlertes)) {
+        || (popupAlarmeVisible() && !surAlertes)) {
       // Ecrans modaux : aucun rafraichissement (stabilite)
     } else if (pagePicker) {
       // Statique
-    } else if (pageAlertes) {
+    } else if (!profondeur && page == PAGE_ALERTES) {
       majPageAlertes();
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (editionAlarme) {

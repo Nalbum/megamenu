@@ -3,15 +3,15 @@
 //  Tout ce qui est GRAVE : profils, zones EEPROM, journal, instantanes.
 //  REGLE D'OR : seul ce bloc touche a l'EEPROM. Personne d'autre.
 //
-//  Plan EEPROM (version 29, inchangee — l'instantane moyennes est autonome :
-//  il possede sa propre signature et son propre numero d'ordre) :
+//  Plan EEPROM (version 30, v60 : 32 fonctions, zones recompactees) :
 //    0        : numero de version
 //    1..5     : mode actif + 3 fusibles (copies aussi dans GLOBAUX)
-//    6..      : les 3 grilles (Basic, MEM 1, MEM 2)
-//    ~276     : zone AUX (masques accueil + entete journal, fin ~2333)
-//    3400     : zone GLOBAUX (sig 0xDB) : fusibles, feux, mode, horloge
-//    3440     : zone ROT (sig 0xD8) : masques secondaires + defilement
-//    3500..   : MOYENNES : 4 emplacements tournants de 100 octets (sig 0xD9)
+//    6..336   : les 3 grilles (Basic, MEM 1, MEM 2) - 110 octets chacune
+//    336..    : zone AUX (masques accueil + entete journal, fin ~2650)
+//    2660     : zone GLOBAUX (sig 0xDB+0xDC) : fusibles, feux, mode, horloge,
+//               masqueFonctions (les fonctions vues dans les menus)
+//    2700     : zone ROT (sig 0xD8) : masques secondaires + defilement
+//    2740..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
 //    4094-95  : theme actif (sig 0x72 + numero)
 // ============================================================================
 #ifndef TIKI_MEMOIRE_H
@@ -19,7 +19,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 29;
+const byte EEPROM_VERSION = 30;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -52,9 +52,9 @@ struct Params {
   int8_t lumiere;        // Luminosite de l'ecran (1..10)
   int8_t veille;         // Delai de mise en veille (index dans MS_VEILLE)
   uint8_t etatRelais[NB_RELAIS];
-  int16_t seuilAlarme[12];       // Seuils en DIXIEMES d'unite
-  uint16_t alarmesMasque;        // bit i = 1 -> instrument i surveille
-  uint16_t seuilBasMasque;       // bit i = 1 -> alarme si valeur SOUS le seuil
+  int16_t seuilAlarme[32];       // Seuils en DIXIEMES d'unite (32 fonctions)
+  uint32_t alarmesMasque;        // bit i = 1 -> fonction i surveillee
+  uint32_t seuilBasMasque;       // bit i = 1 -> alarme si valeur SOUS le seuil
   int8_t delaiSilence;   // Duree du standby du son 0=1min 1=2min 2=5min
 };
 
@@ -74,6 +74,14 @@ struct LegacyParamsV28 {
   int16_t seuilAlarme[12];
   uint16_t alarmesMasque, seuilBasMasque;
 };
+struct LegacyParamsV29 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[12];
+  uint16_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+};
 
 extern Params basic;       // BASIC : toujours reecrite a l'usine
 extern Params custom[2];   // MEM 1 et MEM 2 (autonomes)
@@ -82,6 +90,7 @@ extern int8_t modeActuel;  // 0=Basic, 1=MEM 1, 2=MEM 2
 extern int8_t masterVeille, masterNav, masterConfort; // Grands fusibles (GLOBAUX)
 extern int8_t feuxActif;   // Feux de route (GLOBAL)
 extern int8_t relaisInternes[NB_RELAIS]; // Choix utilisateur, charge du profil
+extern uint32_t masqueFonctions; // Fonctions actives dans les menus (GLOBAUX)
 
 Params parametresUsine();
 void normaliserParams(Params &p);
@@ -96,7 +105,7 @@ void charger();               // Lecture + migrations au demarrage
 void marquerDirty();          // Un reglage a change -> ecrire plus tard
 void sauverForce();           // Ecriture immediate (reset profil, migration)
 void sauverSiNecessaire();    // Ecriture 2 s apres le dernier changement
-void sauverGlobaux();         // Fusibles + feux + mode + horloge
+void sauverGlobaux();         // Fusibles + feux + mode + horloge + fonctions
 void chargerGlobaux();
 void appliquerHorloge();      // Applique l'horloge reglee + sauvegarde
 
@@ -120,7 +129,7 @@ extern const unsigned long INTERVALLE_JOURNAL_AUTO;   // Point auto : 15 min
 void ajouterPointJournal(byte evenement);             // 2 = point automatique
 
 // ---------------------------------------------------------------------------
-//  NOUVEAU v59c : INSTANTANES DES MOYENNES (tampon tournant de 4 emplacements)
+//  INSTANTANES DES MOYENNES (tampon tournant de 4 emplacements)
 //  Intervalle FIXE regle ici : 60 minutes -> duree de vie EEPROM ~45 ans.
 //  (Le pire cas de perte apres coupure = 1 h d'evolution des moyennes.)
 // ---------------------------------------------------------------------------

@@ -84,15 +84,22 @@ extern const char* const NOM_PERIODES_GRAPPE[] PROGMEM;
 extern const char* const NOMS_PAGES[] PROGMEM;
 extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
                  TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
-                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[];
+                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[], TT_FONCT[];
 extern const Menu* const PAGES[];
 extern const int NB_PAGES;
 
 const Menu* menuActuel();
 int8_t* valeurItem(const Item& it);   // Rebascule un pointeur vers le profil actif
 
+// Moteur "dynamique" : le menu INSTRUMENTS n'affiche que les fonctions
+// actives de la Liste de fonctions (masqueFonctions, bloc memoire).
+byte nbItemsMenu(const Menu* m);      // Nombre de lignes reel du menu
+const Item* itemMenu(const Menu* m, byte i); // Ligne i (mInstr = ligne filtree)
+byte fonctionVisible(byte k);         // Index reel du k-ieme instrument actif
+
 // ---- ETAT DE NAVIGATION ------------------------------------------------------
-enum { PAGE_ALARMES = 0, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR, PAGE_INFOS, PAGE_JOURNAL, PAGE_REGLAGES };
+enum { PAGE_ALARMES = 0, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR, PAGE_INFOS,
+       PAGE_JOURNAL, PAGE_REGLAGES, PAGE_ALERTES };   // PAGE_ALERTES : 8e page
 
 enum ConfirmType { CONF_NONE, CONF_RESET1, CONF_RESET2, CONF_VEILLE_OFF, CONF_ALARME_OFF, CONF_ALARME_ON };
 extern ConfirmType confirmation;
@@ -109,7 +116,8 @@ extern bool edition;
 extern bool ecranNoir;             // Veille : QUE le retroeclairage s'eteint
 extern bool veilleDemandee;
 extern bool pageSpecialActive;
-extern bool pageAlertes;           // Page plein ecran "ALERTES EN COURS"
+extern bool fonPickerActive;              // Ecran "LISTE DE FONCTIONS" ouvert
+extern byte fonPickerSelection, fonPickerFenetre;
 extern bool popupMemoire;
 extern byte popupMemoireSelection;
 extern bool pagePicker, homePicker;
@@ -122,7 +130,10 @@ extern int8_t instrumentsAccueil2[4];
 extern bool forceAccueil;
 extern bool alarmeMenuOuvert, editionAlarme, seuilAlarmeEnEdition, delaiEnEdition;
 extern byte alarmeInstrumentSelection, alarmeChampSelection, premiereLigneAlarmes;
-extern const byte NB_LIGNES_ALARMES, HAUT_LIGNE0, HAUT_LIGNE;
+extern const byte HAUT_LIGNE0, HAUT_LIGNE;
+byte nbLignesAlarmes();                   // Liste d'alarmes : lignes dynamiques
+byte fonctionDeLigneAlarme(byte ligne);   // Ligne -> index reel de fonction
+byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente)
 extern byte journalNiveau, journalSelection, journalCategorie, journalChamp, journalOption;
 extern char journalMessage[32];
 
@@ -135,6 +146,8 @@ void ouvrirPopupMemoire(int ligne);
 void switcherVersMemoire(byte n);
 void appliquerActionDifferee();
 void ouvrirConfigurationAccueil();
+void ouvrirListeFonctions();
+void dessinerListeFonctions();
 void demanderReset1();
 void demanderReset2();
 bool modificationVerrouillee(const Item& it, int8_t* val);
@@ -194,6 +207,7 @@ void majTextesDefilants();
 
 // ---- Petits outils partagees -------------------------------------------------
 inline byte compterBits(uint16_t v) { byte n = 0; while (v) { n += v & 1U; v >>= 1; } return n; }
+inline byte compterBits32(uint32_t v) { byte n = 0; while (v) { n += v & 1UL; v >>= 1; } return n; }
 inline void lireTextePGM(const char* const* table, byte i, char* buf, byte n) {
   strncpy_P(buf, (const char*)pgm_read_word(&table[i]), n - 1);
   buf[n - 1] = 0;
