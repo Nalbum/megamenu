@@ -313,13 +313,14 @@ MENU(mSon, TT_SON,
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
 // vivent dans le profil : on vise basic (adresse statique, obligatoire en
 // PROGMEM) et valeurItem() rebascule tout seul vers MEM 1/2 a l'affichage.
+// v62 : la ligne "Mi-long" est supprimee (remplacee par le double-clic, dont
+// la fenetre est une constante du .ino) ; le champ miLong reste dans Params
+// pour ne pas changer le format EEPROM v31.
 const char TT_BOUTON[] PROGMEM = "BOUTON";
 const char P_BCLIC[]   PROGMEM = "Son clic (ms)";
-const char P_MLONG[]   PROGMEM = "Mi-long (x0,1s)";
 const char P_TLONG[]   PROGMEM = "Accueil (x0,1s)";
 MENU(mBouton, TT_BOUTON,
   NOMBRE(P_BCLIC, basic.clicMs,   1, 60, 1),
-  NOMBRE(P_MLONG, basic.miLong,   5, 50, 1),
   NOMBRE(P_TLONG, basic.tresLong, 10, 90, 1)
 );
 MENU(mReglages, TT_REGL,
@@ -332,7 +333,11 @@ MENU(mReglages, TT_REGL,
   ACTION(P_RESET2, demanderReset2)
 );
 
-const Menu* const PAGES[] PROGMEM = { 0, 0, &mMode, &mInstr, 0, 0, &mReglages, 0 };
+// v62 : CORRECTION MAJEURE — le tableau etait encore dans l'ANCIEN ordre des
+// pages (decale d'un cran depuis v61) : PAGE_REGLAGES tombait sur 0 (menu
+// NULL -> texte "chinois", sous-menus morts) et PAGE_MODE affichait le menu
+// INSTRUMENTS. L'ordre suit desormais exactement l'enum PAGE_xxx.
+const Menu* const PAGES[] PROGMEM = { 0, 0, 0, &mMode, &mInstr, 0, 0, &mReglages };
 const int NB_PAGES = 8;
 
 const Menu* menuActuel() {
@@ -1736,7 +1741,7 @@ void dessinerPageAlertes() {
       tft.print(F("+")); tft.print(nb - 5); tft.print(F(" AUTRE(S)"));
     }
   }
-  dessinerAide(F("Tourner: pages | Mi-long: son | 3s: accueil"));
+  dessinerAide(F("Tourner: pages | 2xCLIC: son | 3s: accueil"));
 }
 
 void majPageAlertes() {
@@ -2291,7 +2296,7 @@ void dessinerCorpsMenu() {
   int fin = min(nbM, debut + 4);
   tft.fillRect(0, 38, 240, 191, C_NUIT);
   for (int i = debut; i <= fin; i++) dessinerLigne(i);
-  dessinerAide(F("COURT:VALIDER | MI-LONG:RETOUR | 3s:ACCUEIL"));
+  dessinerAide(F("COURT:VALIDER | 2xCLIC:RETOUR | 3s:ACCUEIL"));
 }
 
 void dessinerIconePage(int x, int y, uint16_t c) {

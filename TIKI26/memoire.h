@@ -64,7 +64,8 @@ struct Params {
   // --- Nouveaux champs v31 (apposes EN FIN : migration v30 par simple copie) ---
   uint32_t masqueFonctions; // Fonctions actives (menus, alarmes, accueil)
   int8_t clicMs;         // Duree du clic sonore en millisecondes (1..60)
-  int8_t miLong;         // Seuil d'appui mi-long, en x100 ms (5..50 -> 0,5..5 s)
+  int8_t miLong;         // v62 : NON UTILISE (mi-long remplace par double-clic).
+                         // Champ conserve : ne PAS retirer (format EEPROM v31).
   int8_t tresLong;       // Seuil d'appui tres long = accueil, x100 ms (10..90)
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :

@@ -123,29 +123,37 @@ int lireCrans() {
   return c;
 }
 
-int lireBouton() {   // 0=rien  1=clic court  2=mi-long (au relachement)
-                     // 3=appui tres long SANS relachement (agit pendant l'appui)
-  // v61 : les 2 seuils sont REGLABLES (Reglages -> Bouton), stockes dans le
-  // profil en x100 ms (15 = 1,5 s ; 30 = 3 s).
-  unsigned long seuilMiLong = (unsigned long)constrain(courant->miLong, 5, 50) * 100UL;
+#define FENETRE_DOUBLE_CLIC 350UL  // v62 : ecart max (ms) entre 2 clics = double-clic
+
+int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
+                     // 2=double-clic  3=appui tres long SANS relachement
+  // v62 : le mi-long est SUPPRIME. Un double-clic (2 clics rapides a moins de
+  // FENETRE_DOUBLE_CLIC ms d'ecart) declenche l'ancienne action du mi-long.
+  // Un clic simple n'est confirme qu'APRES la fenetre de 350 ms sans 2e clic.
   unsigned long seuilTresLong = (unsigned long)constrain(courant->tresLong, 10, 90) * 100UL;
-  if (seuilTresLong <= seuilMiLong) seuilTresLong = seuilMiLong + 500UL;
   static bool brut = HIGH, stable = HIGH, tresFait = false;
   static unsigned long tCh = 0, tApp = 0;
+  static byte clics = 0;                 // Clics courts en attente de confirmation
+  static unsigned long tRelache = 0;     // Heure du dernier relachement
   bool lu = digitalRead(ENC_SW);
   if (lu != brut) { brut = lu; tCh = millis(); }
   if (millis() - tCh > 25 && brut != stable) {
     stable = brut;
     if (stable == LOW) { tApp = millis(); tresFait = false; }  // Debut d'appui
     else if (!tresFait) {
-      // Relachement : mi-long si l'appui a depasse le seuil regle, sinon clic
-      return (millis() - tApp > seuilMiLong) ? 2 : 1;
+      clics++;                           // Relachement : un clic de plus
+      tRelache = millis();
+      if (clics >= 2) { clics = 0; return 2; }  // Double-clic : immediat
     }
-    // tresFait : le geste "tres long" a deja agi, le relachement ne fait plus rien
   }
   if (stable == LOW && !tresFait && millis() - tApp > seuilTresLong) {
     tresFait = true;
+    clics = 0;
     return 3;                       // Tres long : declenche SANS relachement
+  }
+  if (clics == 1 && stable == HIGH && millis() - tRelache > FENETRE_DOUBLE_CLIC) {
+    clics = 0;                      // Fenetre ecoulee sans 2e clic : clic simple
+    return 1;
   }
   return 0;
 }
@@ -258,7 +266,7 @@ void loop() {
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
-    } else if (btn == 2) {                          // MI-LONG relache
+    } else if (btn == 2) {                          // DOUBLE-CLIC (ex mi-long)
       // Bip de confirmation, proportionnel a la duree de clic reglee
       bip(max(courant->clicMs * 3, 30), max(courant->volumeClic, 2), 1500);
       bool surAlertes = (!profondeur && page == PAGE_ALERTES);
