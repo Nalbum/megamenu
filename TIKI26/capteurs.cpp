@@ -434,14 +434,3 @@ bool popupAlarmeVisible() {
   return courant->alarmesActives && alerteQuelconque() && !silenceAlarmeJusquaNouvelle;
 }
 
-void basculerSilenceAlarme() {
-  if (silenceAlarmeJusquaNouvelle) {
-    silenceAlarmeJusquaNouvelle = false;
-    finSilenceAlarme = 0;
-    alarmeAcquitee = false;
-  } else {
-    silenceAlarmeJusquaNouvelle = true;
-    finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
-    alarmeAcquitee = true;
-  }
-}

@@ -160,7 +160,6 @@ void apercuSon(int8_t* val);              // v63 : ecoute immediate d'un reglage
 void flashBadge();                        // v62 : feedback visuel sur le badge page
 extern unsigned long tFlashBadge;
 extern bool boutonPresse;                 // v63 : bouton physique maintenu (blink badge)
-void retourAccueil();
 void couperEcran();
 void ouvrirPopupMemoire(int ligne);
 void switcherVersMemoire(byte n);
@@ -183,12 +182,9 @@ void actionTourner(int crans);
 
 // ---- DESSIN : primitives + popups -------------------------------------------
 void dessinerAide(const __FlashStringHelper* texte);
-void ligneStandard(int x, int y, int w, int h, const char* texte, bool sel, bool fleche);
 void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint16_t coulIcone);
 void dessinerBadgeMemoire();
 void dessinerTriangleAlerte();
-void dessinerVague(int y, uint16_t couleur);
-void dessinerLogoTiki(int x, int y);
 // v72c : veille 1 — ecran d'attente STATIQUE (grand logo TIKI 26 Wharram)
 void dessinerVeilleEcran();
 void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
@@ -205,7 +201,6 @@ void dessinerPopUpAlarme();
 void dessinerPopUpVeille();               // v68 : alarme pendant la veille (centre)
 extern bool veilleAlarme;                 // v68 : popup de veille active
 void dessinerPopupMemoire();
-void dessinerPopupSiVisible();
 
 // ---- DESSIN : pages completes ------------------------------------------------
 void dessinerMenu();
@@ -240,7 +235,6 @@ extern bool foncOriginePicker;            // v72i : venu du selecteur de pages ?
 extern byte foncBrowseSel;
 void ouvrirNavigateurFonctions(bool depuisPicker);
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
-void gererNotificationPos();              // v72h : bande bleue seuil positif
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
 void dessinerSelectionPagePrincipale();

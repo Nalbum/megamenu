@@ -548,12 +548,6 @@ void fermerEcrans() {
   premiereLigneAlarmes = 0;
 }
 
-void retourAccueil() {
-  fermerEcrans();
-  page = PAGE_ACCUEIL;
-  dessinerMenu();
-}
-
 // v62 : preparerVeille() SUPPRIME. La mise en veille ne fait plus qu'une
 // chose : eteindre le retroeclairage (ecranNoir = true, dans le .ino).
 // Aucune navigation, aucun dessin, rien ne se fige en arriere-plan.
@@ -1356,20 +1350,6 @@ void dessinerAide(const __FlashStringHelper* texte) {
   tft.print(texte);
 }
 
-void ligneStandard(int x, int y, int w, int h, const char* texte, bool sel, bool fleche) {
-  uint16_t bg = sel ? C_SELECT : C_PANNEAU;
-  tft.fillRoundRect(x, y, w, h, 4, bg);
-  tft.setTextSize(1);
-  tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
-  tft.setCursor(x + 7, y + (h - 8) / 2);
-  tft.print(texte);
-  if (fleche) {
-    tft.setTextColor(sel ? C_SEL_TXT : C_MENTHE, bg);
-    tft.setCursor(x + w - 12, y + (h - 8) / 2);
-    tft.print('>');
-  }
-}
-
 // v62 : feedback de reception encodeur/clic sur le badge de page. Le badge
 // passe en VIOLET (fond inverse du vert habituel) pendant 400 ms.
 unsigned long tFlashBadge = 0;
@@ -1485,26 +1465,6 @@ const char* titreBandeauCourant() {
   const Menu* mp = (const Menu*)pgm_read_word(&PAGES[page]);
   if (mp) return (const char*)pgm_read_word(&mp->titre);
   return T_PACCUEIL;
-}
-
-void dessinerVague(int y, uint16_t couleur) {
-  for (int x = 0; x < 240; x += 20) {
-    tft.drawLine(x, y, x + 10, y - 2, couleur);
-    tft.drawLine(x + 10, y - 2, x + 20, y, couleur);
-  }
-}
-
-void dessinerLogoTiki(int x, int y) {
-  tft.fillRoundRect(x, y + 25, 13, 4, 2, C_ORANGE);
-  tft.fillRoundRect(x + 21, y + 25, 13, 4, 2, C_ORANGE);
-  tft.drawLine(x + 7, y + 24, x + 27, y + 24, C_BLANC);
-  tft.drawLine(x + 8, y + 20, x + 26, y + 20, C_BLANC);
-  tft.drawLine(x + 12, y + 4, x + 12, y + 24, C_BLANC);
-  tft.drawLine(x + 23, y + 8, x + 23, y + 24, C_BLANC);
-  tft.fillTriangle(x + 11, y + 5, x + 11, y + 19, x + 3, y + 19, C_BLANC);
-  tft.fillTriangle(x + 13, y + 8, x + 20, y + 19, x + 13, y + 19, C_MENTHE);
-  tft.fillTriangle(x + 22, y + 9, x + 22, y + 20, x + 16, y + 20, C_MENTHE);
-  tft.fillTriangle(x + 24, y + 11, x + 32, y + 20, x + 24, y + 20, C_BLANC);
 }
 
 // ===========================================================================
@@ -1768,12 +1728,6 @@ void dessinerPopupMemoire() {
   tft.setTextColor(C_GRIS, fond);
   tft.setCursor(38, 157);
   tft.print(F("Tourner: choisir | Clic: valider"));
-}
-
-void dessinerPopupSiVisible() {
-  // v65 : la popup est au-dessus de tout, sur toutes les pages.
-  if (ecranNoir || confirmation != CONF_NONE) return;
-  if (popupAlarmeVisible()) dessinerPopUpAlarme();
 }
 
 // v68 : POPUP D'ALARME PENDANT LA VEILLE — fenetre plein centre (3/4 de
@@ -3175,56 +3129,6 @@ void construirePagesFonctions() {
   ajouterPagesGroupe(masqueAccueil[modeActuel],  ordreAccueil[modeActuel],  4);
   ajouterPagesGroupe(masqueAccueil2[modeActuel], ordreAccueil2[modeActuel], 8);
   if (foncBrowseSel >= foncNbPages) foncBrowseSel = 0;
-}
-
-// ===========================================================================
-//  v72h : NOTIFICATION POSITIVE (bleue, silencieuse, 4 s)
-//  Un front montant sur un seuil positif surveille affiche une bande bleue
-//  sous la barre d'en-tete : "SEUIL POSITIF <NOM> ATTEINT :)". Ce n'est PAS
-//  une alerte : jamais de son, jamais de popup modale.
-// ===========================================================================
-byte notifPosFonction = 255;          // Fonction notifiee (255 = aucune)
-unsigned long notifPosFin = 0;        // millis() d'expiration (0 = inactive)
-
-bool notifPosMasquee() {              // Un ecran modal interdit la bande bleue
-  return ecranNoir || veilleEcran || veilleAlarme || pagePicker || homePicker ||
-         mareeOuvert || popupMemoire || confirmation != CONF_NONE ||
-         popupAlarmeVisible();
-}
-
-void dessinerNotificationPos() {
-  char nom[14];
-  lireNomInstrument(notifPosFonction, nom, sizeof(nom));
-  tft.fillRect(0, 34, 240, 14, C_BLEU);
-  tft.setTextSize(1);
-  tft.setTextColor(0xFFFF, C_BLEU);
-  tft.setCursor(6, 38);
-  tft.print(F("SEUIL POSITIF "));
-  tft.print(nom);
-  tft.print(F(" ATTEINT :)"));
-}
-
-void gererNotificationPos() {
-  static uint32_t precedent = 0;
-  uint32_t m = causePositif();
-  uint32_t nouveaux = m & ~precedent;     // Fronts montants uniquement
-  precedent = m;
-  if (notifPosFin) {
-    if (millis() >= notifPosFin) {        // 4 s ecoulees : on rend l'ecran
-      notifPosFin = 0;
-      notifPosFonction = 255;
-      if (!notifPosMasquee()) dessinerMenu();   // Redessine la page (efface la bande)
-      return;
-    }
-    if (!notifPosMasquee()) dessinerNotificationPos();  // Persiste malgre les rafraichissements
-    return;
-  }
-  if (nouveaux && !notifPosMasquee()) {
-    for (byte i = 0; i < NB_FONCTIONS; i++)
-      if (nouveaux & (1UL << i)) { notifPosFonction = i; break; }
-    notifPosFin = millis() + 4000;
-    dessinerNotificationPos();
-  }
 }
 
 void ouvrirNavigateurFonctions(bool depuisPicker) {

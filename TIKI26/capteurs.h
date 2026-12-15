@@ -111,6 +111,5 @@ uint32_t causePositif();         // v72h : bit i = fonction i au seuil positif
 bool alerteCales();              // Une cale est mouillee
 bool alerteQuelconque();         // Cales OU instruments (LED, triangle, popup)
 bool popupAlarmeVisible();       // La popup rouge doit-elle etre affichee ?
-void basculerSilenceAlarme();    // Coupe / remet le son pour la duree reglee
 
 #endif

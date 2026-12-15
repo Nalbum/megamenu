@@ -85,6 +85,10 @@ void animerLed() {
   unsigned long t = millis();
   if (alerteQuelconque()) {
     setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
+  } else if (causePositif()) {
+    // v72j : seuil positif atteint — clignotement BLEU (apres l'alarme rouge
+    // en priorite, mais AVANT l'extinction de veille : il faut le voir).
+    setLed(0, 0, (t / 350) % 2 ? 0 : 200);
   } else if (ecranNoir || veilleEcran) {
     setLed(0, 0, 0);
   } else if (profondeur || page != PAGE_ACCUEIL) {
@@ -567,13 +571,21 @@ void loop() {
     majTextesDefilants();
   }
 
-  // v72h : notification POSITIVE (bande bleue) — front montant d'un seuil
-  // positif surveille. Gere elle-meme les ecrans masques (veilles, popups).
-  static unsigned long tNotifPos = 0;
-  if (millis() - tNotifPos > 200) {
-    tNotifPos = millis();
-    gererNotificationPos();
+  // v72j : SEUIL POSITIF — ce n'est PAS une alerte : un bip-bip bref au
+  // front montant (independant du regime d'alarme), et la LED clignote en
+  // bleu tant que le seuil positif est atteint (voir animerLed).
+  static uint32_t masquePosPrecedent = 0;
+  static unsigned long tBipPos2 = 0;
+  uint32_t mPos = causePositif();
+  if (mPos & ~masquePosPrecedent) {
+    bip(60, min(courant->volumeAlarme, 6), 1200);   // 1er bip du "bip-bip"
+    tBipPos2 = millis() + 180;
   }
+  if (tBipPos2 && millis() >= tBipPos2) {
+    tBipPos2 = 0;
+    bip(60, min(courant->volumeAlarme, 6), 1200);   // 2e bip du "bip-bip"
+  }
+  masquePosPrecedent = mPos;
 
   // v72c : l'ecran de veille est STATIQUE — plus aucun tick d'animation.
 

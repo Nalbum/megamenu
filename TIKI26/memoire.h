@@ -3,7 +3,7 @@
 //  Tout ce qui est GRAVE : profils, zones EEPROM, journal, instantanes.
 //  REGLE D'OR : seul ce bloc touche a l'EEPROM. Personne d'autre.
 //
-//  Plan EEPROM (version 32, v63) — tailles SANS padding, comme sur le Mega :
+//  Plan EEPROM (version 36, v72h) — tailles SANS padding, comme sur le Mega :
 //    0        : numero de version
 //    1..5     : mode actif + 3 fusibles (copies aussi dans GLOBAUX)
 //    6..356   : les 3 grilles (Basic, MEM 1, MEM 2) - 117 octets chacune.
