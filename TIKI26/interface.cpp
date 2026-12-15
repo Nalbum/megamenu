@@ -25,6 +25,11 @@ uint16_t hashLigneAlerte(byte code);
 byte alertesListe(byte* liste);
 void dessinerLigneFonction(byte i);
 void majCompteurPageAlertes();
+// v70 : ecran CALCUL DE MAREE (page INFOS A BORD)
+void dessinerChampMaree(byte c);
+void dessinerTableMaree();
+void ajusterValeurMaree(byte c, int crans);
+void effacerMareeDepuisMenu();
 
 // ===========================================================================
 //  SECTION THEMES
@@ -112,6 +117,9 @@ bool popupMemoire = false;
 byte popupMemoireSelection = 0;
 bool pagePicker = false, homePicker = false;
 byte pagePickerSelection = 0, pickerSelection = 0;
+bool mareeOuvert = false;                 // v70 : ecran CALCUL DE MAREE
+byte mareeChamp = 0;                      // 0=h.ref 1=haut.ref 2=h.opp 3=haut.opp
+bool mareeEdition = false;                // Edition de la case selectionnee
 byte homePickerFenetre = 0;                // Fenetre du picker accueil (36 lignes)
 // Picker "Affich. accueil" : 3 options + 32 fonctions + RETOUR, 15 visibles
 const byte PICKER_NB_LIGNES = NB_FONCTIONS + 4;
@@ -146,6 +154,10 @@ const char TT_ALERTES[] PROGMEM = "ALERTES";
 const char TT_INFOS[]   PROGMEM = "INFOS A BORD";
 const char TT_JOURNAL[] PROGMEM = "JOURNAL DE BORD";
 const char TT_CHOIXP[]  PROGMEM = "CHOIX DES PAGES";
+// v70 : sous-menu CALCUL DE MAREE de la page INFOS A BORD
+const char TT_MAREE[]   PROGMEM = "MAREE";
+const char P_MAREE[]    PROGMEM = "Calcul de maree";
+const char P_MAREE_EFF[] PROGMEM = "Effacer la maree";
 
 const char P_POMPE[]   PROGMEM = "Pompe";
 const char P_VBAB[]    PROGMEM = "Ventil BAB";
@@ -352,11 +364,19 @@ MENU(mReglages, TT_REGL,
   ACTION(P_THEME, changerTheme)
 );
 
+// v70 : la page INFOS A BORD devient un vrai menu (APPLICATIONS). Chaque
+// entree ouvre un ecran dedie. Le calcul de maree (douziemes) est le premier.
+MENU(mInfos, TT_INFOS,
+  ACTION(P_MAREE, ouvrirMaree),
+  ACTION(P_MAREE_EFF, effacerMareeDepuisMenu)
+);
+
 // v62 : CORRECTION MAJEURE — le tableau etait encore dans l'ANCIEN ordre des
 // pages (decale d'un cran depuis v61) : PAGE_REGLAGES tombait sur 0 (menu
 // NULL -> texte "chinois", sous-menus morts) et PAGE_MODE affichait le menu
 // INSTRUMENTS. L'ordre suit desormais exactement l'enum PAGE_xxx.
-const Menu* const PAGES[] PROGMEM = { 0, 0, 0, &mMode, &mInstr, 0, 0, &mReglages };
+// v70 : PAGE_INFOS pointe vers mInfos (menu APPLICATIONS).
+const Menu* const PAGES[] PROGMEM = { 0, 0, 0, &mMode, &mInstr, &mInfos, 0, &mReglages };
 const int NB_PAGES = 8;
 
 const Menu* menuActuel() {
@@ -459,6 +479,8 @@ void fermerEcrans() {
   fonPickerSelection = 0;
   fonPickerFenetre = 0;
   pageSpecialActive = false;
+  mareeOuvert = false;                      // v70 : ferme le calcul de maree
+  mareeEdition = false;
   alarmeMenuOuvert = false;
   editionAlarme = false;
   seuilAlarmeEnEdition = false;
@@ -598,6 +620,18 @@ void actionClic() {
     return;
   }
 
+  if (mareeOuvert) {                          // v70 : ecran CALCUL DE MAREE
+    if (mareeEdition) {
+      mareeEdition = false;                   // Valide la case -> EEPROM (tournant)
+      sauverMaree();
+      dessinerChampMaree(mareeChamp);
+    } else {
+      mareeEdition = true;                    // Passe en edition de la case
+      dessinerChampMaree(mareeChamp);
+    }
+    return;
+  }
+
   if (pagePicker) {
     page = pagePickerSelection;
     pagePicker = false;
@@ -609,10 +643,21 @@ void actionClic() {
     alarmeInstrumentSelection = 0;
     alarmeChampSelection = 0;
     premiereLigneAlarmes = 0;
-    // v65 : on arrive TOUJOURS au HAUT de la page (titre surligne, rotation =
-    // changer de page). Le menu ne s'ouvre qu'au clic simple.
-    profondeur = 0;
-    debutFenetre[0] = 0;
+    // v70 : depuis le SELECTEUR DE PAGES uniquement, MODE / INSTRUMENTS /
+    // REGLAGES ouvrent leur sous-menu DIRECTEMENT (un clic de moins). Sur la
+    // page principale, la rotation ne declenche toujours aucune entree.
+    const Menu* cible = (const Menu*)pgm_read_word(&PAGES[page]);
+    if (cible && (page == PAGE_MODE || page == PAGE_INSTR || page == PAGE_REGLAGES)) {
+      pile[0] = cible;
+      idx[0] = 0;
+      profondeur = 1;
+      debutFenetre[0] = 0;
+    } else {
+      // v65 : on arrive TOUJOURS au HAUT de la page (titre surligne, rotation =
+      // changer de page). Le menu ne s'ouvre qu'au clic simple.
+      profondeur = 0;
+      debutFenetre[0] = 0;
+    }
     edition = false;
     dessinerMenu();
     return;
@@ -881,6 +926,22 @@ void actionTourner(int crans) {
     return;
   }
 
+  if (mareeOuvert) {                          // v70 : ecran CALCUL DE MAREE
+    if (mareeEdition) {
+      ajusterValeurMaree(mareeChamp, crans);  // Regle la valeur case par case
+      dessinerChampMaree(mareeChamp);
+      dessinerTableMaree();                   // Le tableau suit en direct
+    } else {
+      byte ancienne = mareeChamp;
+      mareeChamp = (byte)((mareeChamp + crans + 4) % 4);
+      if (ancienne != mareeChamp) {
+        dessinerChampMaree(ancienne);
+        dessinerChampMaree(mareeChamp);
+      }
+    }
+    return;
+  }
+
   if (fonPickerActive) {                      // Ecran LISTE DE FONCTIONS
     // Meme regle que les menus : fenetre de 5 lignes, saut de page,
     // selection arrivee EN HAUT quand on depasse par le bas.
@@ -1108,23 +1169,29 @@ void dessinerBadgeMemoire() {
   tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
 }
 
-// v64 : le carré d'alarme affiche maintenant une LETTRE : A (fond VERT) quand
-// l'alarme generale est activee, R (fond ROUGE) quand elle est desactivee.
-// Une alerte en cours ajoute un petit triangle rouge dans le coin bas droit ;
-// le silence (son coupe) garde la grande diagonale noire.
+// v70 : le carre ALARME de l'entete, nouvelle regle :
+//  - Activee, aucune alerte        : A noir sur fond VERT (inchange).
+//  - Activee, alerte, son en cours : A + bordure rouge (surlignage). Plus
+//    JAMAIS de triangle plein : la popup rouge couvre l'entete de toute facon.
+//  - Son coupe (sourdine)          : petit triangle rouge BARRE d'un trait noir.
+//  - Desactivee                    : R rouge sur fond panneau, bordure rouge ;
+//    le rectangle entier n'est plus rouge, il est juste surligne.
 void dessinerTriangleAlerte() {
   bool actives = courant->alarmesActives;
-  tft.fillRect(182, 3, 26, 26, actives ? C_VERT : C_ROUGE);
-  tft.drawRect(182, 3, 26, 26, 0xD6BF);
+  uint16_t fond = actives ? C_VERT : C_PANNEAU;
+  tft.fillRect(182, 3, 26, 26, fond);
+  tft.drawRect(182, 3, 26, 26, actives ? 0xD6BF : C_ROUGE);
   tft.setTextSize(2);
-  tft.setTextColor(actives ? 0x0000 : 0xFFFF, actives ? C_VERT : C_ROUGE);
+  tft.setTextColor(actives ? 0x0000 : C_ROUGE, fond);
   tft.setCursor(189, 8);
   tft.print(actives ? 'A' : 'R');
-  if (alerteQuelconque())
-    tft.fillTriangle(206, 17, 196, 27, 206, 27, C_ROUGE);
-  if (silenceAlarmeJusquaNouvelle) {
-    tft.drawLine(181, 30, 209, 2, 0x0000);
-    tft.drawLine(181, 31, 209, 3, 0x0000);
+  if (actives && alerteQuelconque() && !silenceAlarmeJusquaNouvelle)
+    tft.drawRect(183, 4, 24, 24, C_ROUGE);            // Alerte en cours : surligne
+  if (actives && silenceAlarmeJusquaNouvelle) {
+    // Son coupe : le triangle rouge traverse d'une barre noire
+    tft.fillTriangle(206, 11, 195, 24, 206, 24, C_ROUGE);
+    tft.drawLine(194, 23, 207, 10, 0x0000);
+    tft.drawLine(195, 24, 207, 12, 0x0000);
   }
 }
 
@@ -1289,7 +1356,17 @@ void dessinerPopUpAlarme() {
   tft.setTextColor(0xFFFF, fondRouge);
   tft.setCursor(32, 4);
   tft.print(F("ALARME !"));
-  int x = 126, y = 6, hLigne = 0;
+  // v70 : l'heure de l'alerte, en haut a droite de la barre
+  tft.setTextSize(1);
+  tft.setTextColor(C_JAUNE, fondRouge);
+  char hs[9];
+  snprintf(hs, sizeof(hs), "%02u:%02u:%02u", (unsigned)d.heure, (unsigned)d.minute, (unsigned)d.seconde);
+  tft.setCursor(186, 5);
+  tft.print(hs);
+  // v70 : les pastilles passent sur la ligne du BAS (le haut porte le titre
+  // et l'heure). Toutes en taille 1, hauteur 12 : la derniere alerte
+  // declenchee est mise en evidence par un fond jaune (texte noir).
+  int x = 32, y = 20, hLigne = 0;
   for (byte p = 0; p <= NB_FONCTIONS; p++) {
     bool estCale = (p == 0);
     if (estCale && !(caleBab || caleTri)) continue;
@@ -1298,15 +1375,22 @@ void dessinerPopUpAlarme() {
     char texte[12];
     if (estCale) strcpy(texte, "CALE");
     else lireNomInstrument(p - 1, texte, sizeof(texte));
-    byte taille = recente ? 2 : 1;
-    int largChip = strlen(texte) * 6 * taille + 8;
-    int h = recente ? 19 : 13;
-    if (x + largChip > 236) { x = 6; y += hLigne + 3; hLigne = 0; }
-    if (y + h > 31) break;                       // Une seule zone : la barre
-    tft.drawRect(x, y, largChip, h, C_JAUNE);
-    tft.setTextSize(taille);
-    tft.setTextColor(recente ? C_JAUNE : 0xFFFF, fondRouge);
-    tft.setCursor(x + 4, y + (recente ? 3 : 2));
+    int largChip = strlen(texte) * 6 + 8;
+    int h = 12;
+    if (x + largChip > 236) { x = 6; y += hLigne + 2; hLigne = 0; }
+    if (y + h > 34) break;                       // Une seule zone : la barre
+    if (recente) {
+      tft.fillRect(x, y, largChip, h, C_JAUNE);
+      tft.drawRect(x, y, largChip, h, C_JAUNE);
+      tft.setTextSize(1);
+      tft.setTextColor(0x0000, C_JAUNE);
+      tft.setCursor(x + 4, y + 2);
+    } else {
+      tft.drawRect(x, y, largChip, h, C_JAUNE);
+      tft.setTextSize(1);
+      tft.setTextColor(0xFFFF, fondRouge);
+      tft.setCursor(x + 4, y + 2);
+    }
     tft.print(texte);
     x += largChip + 4;
     if (h > hLigne) hLigne = h;
@@ -1579,14 +1663,38 @@ void dessinerEcranSansFonctions() {
 int8_t celluleInsAffichee[4] = {-1, -1, -1, -1};
 int celluleValAffichee[4] = {0, 0, 0, 0};
 
+// v70 : une fonction deja affichee dans les 4 grandes cartes ne doit PAS
+// reapparaitre dans les cellules secondaires (fini les infos en double).
+bool insDansCartes(int8_t ins) {
+  for (byte c = 0; c < 4; c++)
+    if (instrumentsAccueil[c] == ins) return true;
+  return false;
+}
+
 int8_t insCellule(byte i) {
   // v61 : la rotation AUTO balaire TOUTES les fonctions actives du profil
   // (par paquets de 4) au lieu des 12 instruments historiques.
-  if (!defileActif) return instrumentsAccueil2[i];
+  // v70 : les instruments des 4 grandes cartes sont SAUTES dans les deux modes.
+  if (!defileActif) {
+    byte rang = 0;
+    for (byte k = 0; k < 4; k++) {
+      int8_t ins = instrumentsAccueil2[k];
+      if (ins < 0 || insDansCartes(ins)) continue;
+      if (rang == i) return ins;
+      rang++;
+    }
+    return -1;
+  }
   byte nbActives = compterBits32(courant->masqueFonctions);
-  byte k = indexGrappe * 4 + i;
-  if (k >= nbActives) return -1;
-  return (int8_t)fonctionVisible(k);
+  byte cible = indexGrappe * 4 + i;
+  byte rang = 0;
+  for (byte k = 0; k < nbActives; k++) {
+    int8_t ins = (int8_t)fonctionVisible(k);
+    if (insDansCartes(ins)) continue;
+    if (rang == cible) return ins;
+    rang++;
+  }
+  return -1;
 }
 
 void dessinerCelluleSecondaire(byte i) {
@@ -2515,9 +2623,10 @@ void dessinerCorpsMenu() {
   dessinerAide(F("COURT:VALIDER | 2xCLIC:RETOUR | LONG:ACCUEIL"));
 }
 
-void dessinerIconePage(int x, int y, uint16_t c) {
-  (void)c;                                 // Chaque page choisit sa couleur
-  switch (page) {
+// v70 : logo d'une page quelconque (le selecteur de pages l'affiche devant
+// chaque nom). dessinerIconePage() reste le raccourci pour la page courante.
+void dessinerIconePageIdx(byte p, int x, int y, uint16_t c) {
+  switch (p) {
     case PAGE_ALARMES: dessinerIconeAlarme(x, y, C_ROSE);    break;
     case PAGE_MODE:    dessinerIconeMode(x, y, C_MENTHE);    break;
     case PAGE_INSTR:   dessinerIconeGauge(x, y, C_TURQ);     break;
@@ -2525,6 +2634,10 @@ void dessinerIconePage(int x, int y, uint16_t c) {
     case PAGE_JOURNAL: dessinerIconeJournal(x, y, C_MENTHE); break;
     default:           dessinerIconeEngrenage(x, y, C_JAUNE); break;
   }
+}
+
+void dessinerIconePage(int x, int y, uint16_t c) {
+  dessinerIconePageIdx((byte)page, x, y, c);
 }
 
 void dessinerMenuFond() {
@@ -2535,10 +2648,10 @@ void dessinerMenuFond() {
   if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
   if (homePicker) { dessinerPickerAccueil(); return; }
   if (fonPickerActive) { dessinerListeFonctions(); return; }
+  if (mareeOuvert) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
   if (!profondeur && page == PAGE_ALERTES) { dessinerPageAlertes(); return; }
   if (!profondeur && page == PAGE_ALARMES) { dessinerPageAlarmes(); return; }
   if (!profondeur && page == PAGE_ACCUEIL) { dessinerAccueil(); return; }
-  if (!profondeur && page == PAGE_INFOS)   { dessinerInfos(); return; }
   if (!profondeur && page == PAGE_JOURNAL) { dessinerJournal(); return; }
   dessinerBandeau((const char*)pgm_read_word(&menuActuel()->titre), dessinerIconePage, C_BLANC);
   dessinerCorpsMenu();
@@ -2552,22 +2665,149 @@ void dessinerMenu() {
 }
 
 // ===========================================================================
-//  SECTION PAGE INFOS (future zone des APPLICATIONS)
+//  SECTION CALCUL DE MAREE (v70) — page INFOS A BORD.
+//  Methode des DOUZIEMES : l'utilisateur saisit 4 cases (heure + hauteur de
+//  la PM/BM de reference, heure + hauteur de la maree opposee). Le tableau
+//  des 12 intervalles se remplit tout seul : heure, hauteur, douzieme courant
+//  et vitesse estimee du courant (regle des sixiemes : courant max ~ marnage/3).
+//  La saisie vit dans le bloc memoire (EEPROM globale, tampon tournant) :
+//  elle survit au redemarrage sans user la memoire.
 // ===========================================================================
-void dessinerInfos() {
+void ouvrirMaree() {
+  mareeOuvert = true;
+  mareeChamp = 0;
+  mareeEdition = false;
+}
+
+void effacerMareeDepuisMenu() {
+  effacerMaree();                    // bloc memoire : EEPROM remise a zero
+  if (mareeOuvert) { mareeEdition = false; dessinerMaree(); }
+}
+
+// Les 4 cases de saisie, en grille 2 x 2 sous la barre d'entete.
+void dessinerChampMaree(byte c) {
+  if (c > 3) return;
+  const int XM[2] = {4, 123};
+  int x = XM[c & 1], y = (c < 2) ? 38 : 64;
+  bool sel = (c == mareeChamp), edit = sel && mareeEdition;
+  uint16_t bg = edit ? C_ORANGE_FIXE : (sel ? C_SELECT : C_PANNEAU);
+  tft.fillRoundRect(x, y, 113, 22, 4, bg);
+  tft.drawRoundRect(x, y, 113, 22, 4, edit ? C_ROUGE : (sel ? C_JAUNE : C_LIGNE));
+  tft.setTextSize(1);
+  char vs[8];
+  if (c == 0) {                        // Heure PM/BM de reference
+    tft.setTextColor(edit ? 0x0000 : (sel ? C_SEL_TXT : C_BLANC), bg);
+    tft.setCursor(x + 7, y + 7);
+    tft.print(F("REF"));
+    snprintf(vs, sizeof(vs), "%02u:%02u", (unsigned)maree.hRef, (unsigned)maree.mRef);
+    tft.setCursor(x + 63, y + 7);
+    tft.print(vs);
+  } else if (c == 1) {                 // Hauteur de reference
+    tft.setTextColor(edit ? 0x0000 : (sel ? C_SEL_TXT : C_BLANC), bg);
+    tft.setCursor(x + 7, y + 7);
+    tft.print(F("HAUT"));
+    dtostrf(maree.hRef10 / 10.0f, 1, 1, vs);
+    tft.setCursor(x + 55, y + 7);
+    tft.print(vs); tft.print(F(" m"));
+  } else if (c == 2) {                 // Heure de la maree opposee
+    tft.setTextColor(edit ? 0x0000 : (sel ? C_SEL_TXT : C_BLANC), bg);
+    tft.setCursor(x + 7, y + 7);
+    tft.print(F("OPP"));
+    snprintf(vs, sizeof(vs), "%02u:%02u", (unsigned)maree.hOpp, (unsigned)maree.mOpp);
+    tft.setCursor(x + 63, y + 7);
+    tft.print(vs);
+  } else {                             // Hauteur opposee
+    tft.setTextColor(edit ? 0x0000 : (sel ? C_SEL_TXT : C_BLANC), bg);
+    tft.setCursor(x + 7, y + 7);
+    tft.print(F("HAUT"));
+    dtostrf(maree.hOpp10 / 10.0f, 1, 1, vs);
+    tft.setCursor(x + 55, y + 7);
+    tft.print(vs); tft.print(F(" m"));
+  }
+}
+
+// Le tableau des 12 intervalles : hauteur, douzieme du moment, courant.
+void dessinerTableMaree() {
+  tft.fillRect(0, 90, 240, 146, C_NUIT);
+  tft.setTextSize(1);
+  tft.setTextColor(C_MENTHE, C_NUIT);
+  tft.setCursor(8, 91);
+  tft.print(F("TABLEAU (DOUZIEMES + COURANT)"));
+  tft.drawFastHLine(6, 100, 228, C_LIGNE);
+
+  bool saisieOK = (maree.hRef10 > 0 || maree.hOpp10 > 0);
+  if (!saisieOK) {
+    tft.setTextColor(C_GRIS, C_NUIT);
+    tft.setCursor(26, 118);
+    tft.print(F("REMPLISSEZ LES 4 CASES :"));
+    tft.setCursor(26, 132);
+    tft.print(F("heure + hauteur des 2 marees"));
+    return;
+  }
+
+  int tRef = (int)maree.hRef * 60 + maree.mRef;
+  int tOpp = (int)maree.hOpp * 60 + maree.mOpp;
+  int T = tOpp - tRef;
+  if (T <= 0) T += 1440;               // Maree opposee le lendemain
+  if (T < 60) T = 360;                 // Garde-fou (saisie incoherente)
+  bool montante = maree.hOpp10 > maree.hRef10;
+  float marn = (maree.hOpp10 > maree.hRef10)
+             ? (maree.hOpp10 - maree.hRef10) / 10.0f
+             : (maree.hRef10 - maree.hOpp10) / 10.0f;
+  float vmax = marn / 3.0f;            // Regle des sixiemes : courant max ~ m/3
+  // Cumul des douziemes a la fin de chaque intervalle (demi-heures etalees),
+  // stocke en DIXIEMES de douzieme (FLASH) ; idem pour le rythme.
+  static const int8_t CUM10[12] PROGMEM = {5,15,30,45,55,60,65,75,90,105,115,120};
+  static const int8_t TAUX10[12] PROGMEM = {5,10,15,15,10,5,5,10,15,15,10,5};
+  char l[30], hs[8], vs[8], ds[8], ks[8];
+  for (byte i = 0; i < 12; i++) {
+    int y = 102 + i * 11;
+    // Heure de fin de l'intervalle i (repartie sur la vraie duree T)
+    int t = (tRef + (int)((long)T * (i + 1) / 12)) % 1440;
+    snprintf(hs, sizeof(hs), "%02d:%02d", t / 60, t % 60);
+    // Hauteur : ref +/- marnage * cumul
+    float cum = pgm_read_byte(&CUM10[i]) / 120.0f;
+    float h = maree.hRef10 / 10.0f + (montante ? marn * cum : -marn * cum);
+    if (h < 0) h = 0;
+    dtostrf(h, 1, 2, vs);
+    // Douzieme courant (rythme de l'intervalle)
+    float tx = pgm_read_byte(&TAUX10[i]) / 10.0f;
+    if (tx == (float)(int)tx) snprintf(ds, sizeof(ds), "%d/12", (int)tx);
+    else { dtostrf(tx, 1, 1, ds); strcat(ds, "/12"); }
+    // Vitesse du courant a cet instant (etales aux PM/BM)
+    float v = vmax * tx / 3.0f;
+    dtostrf(v, 1, 1, ks);
+    snprintf(l, sizeof(l), "%s  %sm %s %snd", hs, vs, ds, ks);
+    bool enCours = (i == 0);           // 1er intervalle = depart de la maree
+    tft.setTextColor(enCours ? C_JAUNE : C_BLANC, C_NUIT);
+    tft.setCursor(8, y + 1);
+    tft.print(l);
+  }
+}
+
+void dessinerMaree() {
+  appliquerTheme(themeActuel);
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
-  dessinerBandeau(TT_INFOS, dessinerIconeInfo, C_MENTHE);
-  tft.fillRoundRect(9, 61, 222, 112, 8, C_PANNEAU);
-  tft.setTextSize(1);
-  tft.setTextColor(C_MENTHE, C_PANNEAU);
-  tft.setCursor(22, 82);
-  tft.print(F("ESPACE DOCUMENTAIRE"));
-  tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(22, 108); tft.print(F("Contenu en preparation."));
-  tft.setCursor(22, 126); tft.print(F("Les informations seront"));
-  tft.setCursor(22, 140); tft.print(F("ajoutees prochainement."));
-  dessinerAide(F("Appui long : accueil"));
+  dessinerBandeau(TT_MAREE, dessinerIconeInfo, C_MENTHE);
+  for (byte c = 0; c < 4; c++) dessinerChampMaree(c);
+  dessinerTableMaree();
+  dessinerAide(F("Clic: modifier | Tourner: case/valeur"));
+}
+
+// Reglage d'une case : heures par pas de 5 min, hauteurs par pas de 0,1 m.
+void ajusterValeurMaree(byte c, int crans) {
+  if (c == 0 || c == 2) {
+    int total = (c == 0 ? (int)maree.hRef * 60 + maree.mRef
+                        : (int)maree.hOpp * 60 + maree.mOpp);
+    total = (total + crans * 5) % 1440;
+    if (total < 0) total += 1440;
+    if (c == 0) { maree.hRef = total / 60; maree.mRef = (total % 60) / 5 * 5; }
+    else        { maree.hOpp = total / 60; maree.mOpp = (total % 60) / 5 * 5; }
+  } else {
+    int16_t &h10 = (c == 1) ? maree.hRef10 : maree.hOpp10;
+    h10 = constrain((int)(h10 + crans), 0, 200);   // 0,0 a 20,0 m
+  }
 }
 
 // ===========================================================================
@@ -2664,6 +2904,7 @@ void dessinerListeFonctions() {
 //  SECTION RAFRAICHISSEMENTS LENTS
 // ===========================================================================
 void rafraichirInfosModifiees() {
+  if (mareeOuvert) return;               // v70 : l'ecran maree est statique
   static const Menu* dernierMenu = 0;
   static uint16_t empreintes[NB_FONCTIONS];
   const Menu* m = menuActuel();
@@ -2828,14 +3069,23 @@ void dessinerPickerAccueil() {
     dessinerLignePickerAccueil(i);
 }
 
+// v70 : chaque ligne du selecteur affiche le LOGO de la page devant son nom.
 void dessinerLigneSelectionPage(byte i) {
-  int y = 42 + i * 21;
+  int y = 42 + i * 22;
   bool sel = (i == pagePickerSelection);
+  uint16_t bg = sel ? C_SELECT : C_PANNEAU;
+  tft.fillRoundRect(7, y, 226, 18, 4, bg);
+  if (sel) tft.drawRoundRect(7, y, 226, 18, 4, C_JAUNE);
+  dessinerIconePageIdx(i, 10, y - 3, sel ? C_SEL_TXT : C_MENTHE);
   char np[14];
   lireTextePGM(NOMS_PAGES, i, np, sizeof(np));
-  char ligne[24];
-  snprintf(ligne, sizeof(ligne), "%d  %s", i + 1, np);
-  ligneStandard(7, y, 226, 18, ligne, sel, sel);
+  tft.setTextSize(1);
+  tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
+  tft.setCursor(42, y + 5);
+  tft.print(np);
+  tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);
+  tft.setCursor(212, y + 5);
+  tft.print(i + 1);
 }
 
 void dessinerSelectionPagePrincipale() {
@@ -2845,8 +3095,6 @@ void dessinerSelectionPagePrincipale() {
   dessinerBandeau(TT_CHOIXP, 0, 0);
   for (byte i = 0; i < NB_PAGES; i++) dessinerLigneSelectionPage(i);
   tft.setTextColor(C_GRIS, C_NUIT);
-  tft.setCursor(8, 222);
+  tft.setCursor(8, 228);
   tft.print(F("Tourner : choisir | Clic : valider"));
-  tft.setCursor(8, 233);
-  tft.print(F("Appui 3s : accueil"));
 }

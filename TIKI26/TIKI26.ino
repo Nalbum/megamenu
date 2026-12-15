@@ -209,6 +209,7 @@ void setup() {
   initMoyennes();               // Capteurs : remet les fenetres a zero
   memoireChargerMoyennes();     // NOUVEAU : restitue le dernier instantane
   chargerRotation();
+  chargerMaree();               // v70 : restitue la saisie du calcul de maree
   chargerTheme();
   appliquerTheme(themeActuel);
   lireDonnees();
@@ -300,6 +301,9 @@ void loop() {
       bip(DUREE_BIP_DOUBLE, courant->dblVolume, courant->dblFreq * 100);        // v67 : duree fixe
       if (pagePicker) {                             // Deja dans le selecteur
         pagePicker = false;                         // -> on le ferme
+        dessinerMenu();
+      } else if (mareeOuvert) {                     // v70 : calcul de maree ->
+        mareeOuvert = false;                        // retour au menu INFOS
         dessinerMenu();
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         alarmeMenuOuvert = false;                   // Liste d'alarmes : on la ferme

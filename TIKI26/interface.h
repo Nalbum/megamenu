@@ -222,7 +222,12 @@ void dessinerValeurFicheAlarme();
 void dessinerAideFicheAlarme();
 void dessinerConfirmation();
 void dessinerLigne(int i);
-void dessinerInfos();
+// v70 : la page INFOS A BORD est un vrai menu ; le calcul de maree est un
+// ecran dedie (saisie 4 cases + tableau des douziemes + courant).
+extern bool mareeOuvert;                  // Ecran CALCUL DE MAREE affiche
+void ouvrirMaree();                       // ACTION du menu INFOS
+void dessinerMaree();
+void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
 void dessinerSelectionPagePrincipale();
 void dessinerLigneSelectionPage(byte i);

@@ -446,6 +446,64 @@ void memoireChargerMoyennes() {
 }
 
 // ---------------------------------------------------------------------------
+//  ZONE MAREE (v70) : 4 emplacements tournants de 10 octets a l'adresse 2800
+//  (zone AUX libre depuis la suppression du journal de bord v63). Chaque
+//  emplacement porte sa signature et un numero d'ordre (seq) : au demarrage
+//  on retrouve la saisie la plus recente, et l'usure est repartie sur les 4.
+// ---------------------------------------------------------------------------
+const int  EEPROM_ADDR_MAREE = 2800;
+const byte MAREE_MAGIC   = 0xE1;
+const byte NB_SLOTS_MAREE = 4;
+struct SlotMaree { byte sig, seq; Maree m; };   // 10 octets par emplacement
+
+Maree maree;
+static byte mareeSlotCourant = 0;
+static byte mareeSeqCourant  = 0;
+
+void chargerMaree() {
+  memset(&maree, 0, sizeof(maree));
+  if (EEPROM_ADDR_MAREE + NB_SLOTS_MAREE * (int)sizeof(SlotMaree) > (int)EEPROM.length()) return;
+  int meilleur = -1;
+  byte meilleureSeq = 0;
+  for (byte s = 0; s < NB_SLOTS_MAREE; s++) {
+    SlotMaree sl;
+    EEPROM.get(EEPROM_ADDR_MAREE + s * (int)sizeof(SlotMaree), sl);
+    if (sl.sig != MAREE_MAGIC || sl.seq == 0xFF) continue;
+    // (byte)(sl.seq - meilleureSeq) < 0x80 : sl.seq est plus RECENT
+    if (meilleur < 0 || (byte)(sl.seq - meilleureSeq) < 0x80) {
+      meilleur = s;
+      meilleureSeq = sl.seq;
+    }
+  }
+  if (meilleur < 0) return;                    // EEPROM vierge : saisie a zero
+  SlotMaree sl;
+  EEPROM.get(EEPROM_ADDR_MAREE + meilleur * (int)sizeof(SlotMaree), sl);
+  maree = sl.m;
+  mareeSlotCourant = meilleur;
+  mareeSeqCourant = sl.seq;
+  // Assainissement : jamais une heure impossible ni une hauteur absurde
+  maree.mRef = (maree.mRef / 5) * 5;
+  maree.mOpp = (maree.mOpp / 5) * 5;
+  maree.hRef10 = constrain(maree.hRef10, 0, 200);
+  maree.hOpp10 = constrain(maree.hOpp10, 0, 200);
+}
+
+// Ecrite UNIQUEMENT a la validation d'une case (quelques fois par jour au
+// plus) : 4 emplacements tournants -> duree de vie de plusieurs decennies.
+void sauverMaree() {
+  if (EEPROM_ADDR_MAREE + NB_SLOTS_MAREE * (int)sizeof(SlotMaree) > (int)EEPROM.length()) return;
+  mareeSlotCourant = (mareeSlotCourant + 1) % NB_SLOTS_MAREE;
+  mareeSeqCourant = (mareeSeqCourant >= 0xFE) ? 1 : (byte)(mareeSeqCourant + 1);
+  SlotMaree sl = { MAREE_MAGIC, mareeSeqCourant, maree };
+  EEPROM.put(EEPROM_ADDR_MAREE + mareeSlotCourant * (int)sizeof(SlotMaree), sl);
+}
+
+void effacerMaree() {
+  memset(&maree, 0, sizeof(maree));
+  sauverMaree();
+}
+
+// ---------------------------------------------------------------------------
 //  MIGRATIONS v29 -> v30 : les zones GLOBAUX/ROT/MOY ont demenage (le journal
 //  a grandi avec les 32 fonctions). On relit les ANCIENNES adresses, on
 //  reecrit les nouvelles AVANT que chargerGlobaux/chargerRotation ne lisent.

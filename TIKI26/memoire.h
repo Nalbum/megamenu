@@ -13,6 +13,9 @@
 //    381..    : zone AUX (masques accueil 32 bits ; journal de bord supprime v63)
 //    2960     : zone GLOBAUX (sig 0xDB) : fusibles, feux, mode, horloge
 //    2980     : zone ROT (sig 0xD8) : masques secondaires + defilement
+//    2800     : zone MAREE (v70, sig 0xE1 par emplacement) : calcul des
+//               douziemes, 4 emplacements tournants de 10 octets. Zone
+//               GLOBALE (hors profils) : la saisie survit au redemarrage.
 //    3000..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
 //    4094-95  : theme actif (sig 0x72 + numero)
 //  NOTE v31 : le journal de v60 debordait sur GLOBAUX/ROT/MOY (records de
@@ -215,6 +218,24 @@ void sauverMasqueAccueil();
 //  (interface) sont dans interface.cpp.
 // ---------------------------------------------------------------------------
 // (journal de bord supprime en v63 : la page est vide, aucun point EEPROM)
+
+// ---------------------------------------------------------------------------
+//  MAREE (v70) : saisie du calcul des douziemes (page INFOS A BORD).
+//  Zone GLOBALE de l'EEPROM : ni Basic ni MEM 1/2, tout le monde la partage.
+//  Tampon tournant de 4 emplacements (memes regles anti-usure que les
+//  moyennes) : une ecriture n'arrive qu'a chaque case validee, soit quelques
+//  fois par jour -> duree de vie EEPROM de plusieurs decennies.
+// ---------------------------------------------------------------------------
+struct Maree {
+  uint8_t hRef, mRef;    // Heure PM/BM de reference (minute : multiple de 5)
+  int16_t hRef10;        // Hauteur de reference, en DIXIEMES de metre
+  uint8_t hOpp, mOpp;    // Heure de la maree OPPOSEE
+  int16_t hOpp10;        // Hauteur opposee, en dixiemes de metre
+};
+extern Maree maree;      // La saisie vivante (lue au demarrage)
+void chargerMaree();     // Au demarrage : retrouve la saisie la plus recente
+void sauverMaree();      // Apres chaque case validee (ecriture rare)
+void effacerMaree();     // Remise a zero (menu INFOS A BORD)
 
 // ---------------------------------------------------------------------------
 //  INSTANTANES DES MOYENNES (tampon tournant de 4 emplacements)
