@@ -314,6 +314,15 @@ void loop() {
       } else if (mareeOuvert) {                     // v70 : calcul de maree ->
         mareeOuvert = false;                        // retour au menu INFOS
         dessinerMenu();
+      } else if (homePicker) {                      // v72 : LISTE FONCTION
+        if (ordreSel) {                             // ordre en cours -> on l'annule
+          ordreSel = 0;
+          ordreCpt = 0;
+          dessinerPickerAccueil();
+        } else {
+          homePicker = false;                       // -> retour au menu
+          dessinerMenu();
+        }
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         alarmeMenuOuvert = false;                   // Liste d'alarmes : on la ferme
         dessinerMenu();

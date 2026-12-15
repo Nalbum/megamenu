@@ -36,6 +36,9 @@ const uint32_t MASQUE_ACCUEIL_DEFAUT  = (1UL<<0) | (1UL<<2) | (1UL<<3) | (1UL<<6
 const uint32_t MASQUE_ACCUEIL2_DEFAUT = (1UL<<4) | (1UL<<5) | (1UL<<8) | (1UL<<10);
 uint32_t masqueAccueil[3]  = {MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT};
 uint32_t masqueAccueil2[3] = {MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT};
+// v72 : ordre des 4 cases de chaque groupe (255 = ordre automatique par indice)
+uint8_t ordreAccueil[3][4]  = {{255,255,255,255},{255,255,255,255},{255,255,255,255}};
+uint8_t ordreAccueil2[3][4] = {{255,255,255,255},{255,255,255,255},{255,255,255,255}};
 
 bool defileActif = true;
 byte periodeGrappe = 0;
@@ -59,7 +62,7 @@ Params parametresUsine() {
   p.ledOn = 1;  p.ledForce = 5;
   p.volumeClic = 4;  p.volumeAlarme = 7;  p.sonClic = 1;
   p.lumiere = 8;  p.veille = 2;
-  p.masqueFonctions = 0x00000FFF;   // Usine : les 12 fonctions historiques actives
+  p.masqueFonctions = 0xFFFFFFFFUL; // v72 : usine = TOUTES les fonctions actives
   p.clicMs = 8;                     // Clic bref par defaut
   p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
   // v63 : sons individuels par geste (voir memoire.h pour les unites)
@@ -319,19 +322,30 @@ void appliquerHorloge() {
 //  16.. = 64 records de 40 o (fin : AUX+2576 = 2954).
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-//  ZONE AUX : masques d'accueil (32 bits). v63 : le journal de bord est
-//  supprime (page vide), la zone ne contient plus que 1 + 12 octets.
+//  ZONE AUX : masques d'accueil (32 bits) + v72 : ORDRES des cases
+//  (1 + 12 + 24 = 37 octets).
 // ---------------------------------------------------------------------------
 void initialiserStockageAux() {
-  if (EEPROM_ADDR_AUX + 13 > EEPROM.length()) return;
+  if (EEPROM_ADDR_AUX + 37 > EEPROM.length()) return;
 
   if (EEPROM.read(EEPROM_ADDR_AUX) != AUX_MAGIC) {
     EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
     for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil2[i]);
   } else {
     for (byte i = 0; i < 3; i++) {
       EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
       if (!masqueAccueil[i]) masqueAccueil[i] = MASQUE_ACCUEIL_DEFAUT;
+    }
+    for (byte i = 0; i < 3; i++) {
+      EEPROM.get(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
+      EEPROM.get(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil2[i]);
+      // Octets vierges (0xFF) ou invalides -> ordre automatique (255)
+      for (byte k = 0; k < 4; k++) {
+        if (ordreAccueil[i][k]  >= NB_FONCTIONS) ordreAccueil[i][k]  = 255;
+        if (ordreAccueil2[i][k] >= NB_FONCTIONS) ordreAccueil2[i][k] = 255;
+      }
     }
   }
 }
@@ -365,6 +379,13 @@ void sauverRotation() {
 
 void sauverMasqueAccueil() {
   EEPROM.put(EEPROM_ADDR_AUX + 1 + modeActuel*4, masqueAccueil[modeActuel]);
+}
+
+// v72 : sauve l'ordre du groupe (vert = principal, orange = secondaire)
+// du profil actif, dans la zone AUX.
+void sauverOrdreAccueil(bool vert) {
+  if (vert) EEPROM.put(EEPROM_ADDR_AUX + 13 + modeActuel*4, ordreAccueil[modeActuel]);
+  else      EEPROM.put(EEPROM_ADDR_AUX + 25 + modeActuel*4, ordreAccueil2[modeActuel]);
 }
 
 // v63 : le journal de bord (64 records EEPROM) est SUPPRIME. La page du

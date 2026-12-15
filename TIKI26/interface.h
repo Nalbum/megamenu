@@ -92,7 +92,7 @@ extern const char* const NOM_PERIODES_GRAPPE[] PROGMEM;
 extern const char* const NOMS_PAGES[] PROGMEM;
 extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
                  TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
-                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[], TT_FONCT[],
+                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[],
                  TT_BOUTON[];
 extern const Menu* const PAGES[] PROGMEM;
 extern const int NB_PAGES;
@@ -131,14 +131,14 @@ extern bool veilleEcran;           // v71 : veille 1 = ecran d'attente anime
 //  - veille1 : ecran de veille anime, table MS_VEILLE1 (TIKI26.ino) ;
 //  - veille  : extinction totale, EN PLUS, table MS_VEILLE2 (5 s..5 min).
 extern bool pageSpecialActive;
-extern bool fonPickerActive;              // Ecran "LISTE DE FONCTIONS" ouvert
-extern byte fonPickerSelection, fonPickerFenetre;
 extern bool popupMemoire;
 extern byte popupMemoireSelection;
 extern bool pagePicker, homePicker;
 extern byte pagePickerSelection, pickerSelection;
 extern byte homePickerFenetre;            // Fenetre du picker accueil (36 lignes)
 extern bool groupeVert;
+extern bool pickerActiverMode;      // v72 : ligne Activation (ACTIVEE/DESACTIVEE)
+extern byte ordreSel, ordreCpt;     // v72 : mode ORDRE en cours + cases placees
 extern byte indexGrappe;
 extern unsigned long tGrappe;
 extern int8_t instrumentsAccueil[4];
@@ -164,8 +164,6 @@ void ouvrirPopupMemoire(int ligne);
 void switcherVersMemoire(byte n);
 void appliquerActionDifferee();
 void ouvrirConfigurationAccueil();
-void ouvrirListeFonctions();
-void dessinerListeFonctions();
 void demanderReset1();
 void demanderReset2();
 void demanderResetJournal();   // v63 : vide le journal des alarmes (confirmation)
