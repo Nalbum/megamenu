@@ -23,10 +23,12 @@ const byte TFT_BLK = 10;    // Retroeclairage : pilote par le .ino (energie)
 #define C_JAUNE       0xFFE0
 #define C_VERT        0x07E0
 #define C_ROUGE       0xF800
-#define C_GRIS        0x8410
-#define C_VERT_FIXE   0x3666
 #define C_ORANGE_FIXE 0xFD20
-#define C_BLEU_BARRE  0x1DFF
+// v72i : couleurs ADAPTEES au theme (lisibilite) — posees par appliquerTheme :
+// claires sur fond sombre, foncees sur fond clair.
+extern uint16_t C_GRIS;        // Textes secondaires
+extern uint16_t C_VERT_FIXE;   // Vert d'etat (alarme activee, pastilles)
+extern uint16_t C_BLEU_BARRE;  // Barre sans surveillance
 
 extern Adafruit_ST7789 tft;
 
@@ -233,12 +235,11 @@ void dessinerMaree();
 
 // v72f : NAVIGATEUR DE FONCTIONS PLEIN ECRAN (clic long depuis l'ACCUEIL
 // sans alarme, ou ligne FONCTIONS en bas du selecteur de pages).
-extern bool foncBrowse, foncPicker;
-extern byte foncBrowseSel, foncPickerSel;
-void ouvrirNavigateurFonctions();
-void ouvrirFoncPicker();                  // Double-clic dans le navigateur
+extern bool foncBrowse;
+extern bool foncOriginePicker;            // v72i : venu du selecteur de pages ?
+extern byte foncBrowseSel;
+void ouvrirNavigateurFonctions(bool depuisPicker);
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
-void dessinerFoncPicker();
 void gererNotificationPos();              // v72h : bande bleue seuil positif
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
