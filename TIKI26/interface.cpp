@@ -1731,6 +1731,14 @@ void dessinerCellulesRotation() {
 void majValeursCellulesSecondaires() {
   for (byte i = 0; i < 4; i++) {
     int8_t ins = insCellule(i);
+    // v70b : une cellule VIDE (ins = -1) ne doit JAMAIS atteindre les tables
+    // de mesures : (byte)(-1) = 255 lisait hors tableau et appelait un
+    // pointeur sauvage -> figeage du Mega. C'etait le plantage du scenario
+    // "TOUT DESACTIVER puis re-activer".
+    if (ins < 0 || ins >= (int)NB_FONCTIONS) {
+      celluleInsAffichee[i] = -1;
+      continue;
+    }
     if (ins != celluleInsAffichee[i]) continue;
     float v = valeurInstrument((byte)ins);
     int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));

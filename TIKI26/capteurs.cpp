@@ -220,27 +220,47 @@ const Instrument INST[NB_FONCTIONS] PROGMEM = {
   {IN_VVRAI, UN_ND,  UL_ND,    1,   300,     0,   600,  &lireVVrai  }
 };
 
+// v70b : GARDE-FOU SUR TOUTES LES FONCTIONS INDEXEES. Un appel avec un index
+// invalide (ex : cellule vide -> -1 -> 255 en byte) lisait HORS du tableau
+// PROGMEM : le pointeur de lecture devenait n'importe quoi et son appel
+// figeait le Mega. La redondance est ici, a la source.
 float valeurInstrument(byte i) {
+  if (i >= NB_FONCTIONS) return 0.0f;
   LireFn f = (LireFn)pgm_read_word(&INST[i].lire);
   if (!f) return d.carburant;        // CARBURANT lit directement la donnee
   return f();
 }
 void lireNomInstrument(byte i, char* buf, byte n) {
+  if (i >= NB_FONCTIONS || n < 2) { if (n) { buf[0] = '?'; buf[1] = 0; } return; }
   strncpy_P(buf, (const char*)pgm_read_word(&INST[i].nom), n - 1);
   buf[n - 1] = 0;
 }
 void lireUniteInstrument(byte i, char* buf, byte n) {
+  if (i >= NB_FONCTIONS || n < 2) { if (n) { buf[0] = 0; } return; }
   strncpy_P(buf, (const char*)pgm_read_word(&INST[i].unite), n - 1);
   buf[n - 1] = 0;
 }
 void lireUniteLongInstrument(byte i, char* buf, byte n) {
+  if (i >= NB_FONCTIONS || n < 2) { if (n) { buf[0] = 0; } return; }
   strncpy_P(buf, (const char*)pgm_read_word(&INST[i].uniteLong), n - 1);
   buf[n - 1] = 0;
 }
-byte decimalesInstrument(byte i) { return pgm_read_byte(&INST[i].dec); }
-int16_t seuilDefautInstrument(byte i) { return (int16_t)pgm_read_word(&INST[i].sDefaut); }
-int16_t seuilMiniInstrument(byte i)   { return (int16_t)pgm_read_word(&INST[i].sMini); }
-int16_t seuilMaxiInstrument(byte i)   { return (int16_t)pgm_read_word(&INST[i].sMaxi); }
+byte decimalesInstrument(byte i) {
+  if (i >= NB_FONCTIONS) return 1;
+  return pgm_read_byte(&INST[i].dec);
+}
+int16_t seuilDefautInstrument(byte i) {
+  if (i >= NB_FONCTIONS) return 0;
+  return (int16_t)pgm_read_word(&INST[i].sDefaut);
+}
+int16_t seuilMiniInstrument(byte i) {
+  if (i >= NB_FONCTIONS) return -32000;
+  return (int16_t)pgm_read_word(&INST[i].sMini);
+}
+int16_t seuilMaxiInstrument(byte i) {
+  if (i >= NB_FONCTIONS) return 32000;
+  return (int16_t)pgm_read_word(&INST[i].sMaxi);
+}
 
 // ---------------------------------------------------------------------------
 //  MOYENNES GLISSANTES (toutes les NB_FONCTIONS fonctions)
