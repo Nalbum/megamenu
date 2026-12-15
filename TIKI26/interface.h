@@ -151,6 +151,7 @@ byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente
 void fermerEcrans();
 void bip(int ms, int vol, int freq);      // Buzzer (implementation dans le .ino)
 void apercuSon(int8_t* val);              // v63 : ecoute immediate d'un reglage son
+void encadrerDureesSon(int8_t* modifiee); // v65 : clic < double-clic < clic long
 void flashBadge();                        // v62 : feedback visuel sur le badge page
 extern unsigned long tFlashBadge;
 extern bool boutonPresse;                 // v63 : bouton physique maintenu (blink badge)

@@ -201,6 +201,13 @@ void gererBip() {
 // ============================================================================
 void setup() {
   Wire.begin();
+  // v65 : PROTECTION CONTRE LES FIGEAGES. Sur AVR, Wire n'a AUCUN timeout :
+  // si un expandeur MCP23017 bloque le bus (parasites des relais/pompes),
+  // la premiere ecriture I2C attend indefiniment et tout le programme se
+  // fige jusqu'au reset. On impose 5 ms maxi + liberation automatique du bus.
+#ifdef WIRE_HAS_TIMEOUT
+  Wire.setWireTimeout(5000, true);
+#endif
   pinMode(13, OUTPUT);            // LED integree de la carte : eteinte
   digitalWrite(13, LOW);          // (demande utilisateur : aucune utilite ici)
   pinMode(CALE_BAB, INPUT_PULLUP);
@@ -272,9 +279,12 @@ void loop() {
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
       // C'est desormais le SEUL moyen de couper le son d'alarme.
       ecranNoir = false;
-      bip(courant->longDuree, max(courant->volumeAlarme, 6), courant->longFreq * 100); // v63 : reglable
+      bip(courant->longDuree, max(courant->longVolume, 3), courant->longFreq * 100); // v63/v65 : reglable
       fermerEcrans();
-      if (causeAlarme()) {
+      // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
+      // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
+      // long redevient un simple retour accueil.
+      if (popupAlarmeVisible()) {
         silenceAlarmeJusquaNouvelle = true;         // Silence (pas un basculement)
         finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
         alarmeAcquitee = true;
@@ -290,7 +300,7 @@ void loop() {
       // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
       // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
-      bip(courant->dblDuree, courant->volumeClic, courant->dblFreq * 100);  // v63 : reglable
+      bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);  // v63/v65 : reglable
       if (pagePicker) {                             // Deja dans le selecteur
         pagePicker = false;                         // -> on le ferme
         dessinerMenu();

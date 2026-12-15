@@ -193,8 +193,10 @@ const char P_S_CF[]  PROGMEM = "Clic court : tonalite (kHz)";
 const char P_S_CV[]  PROGMEM = "Clic court : volume (1-10)";
 const char P_S_DD[]  PROGMEM = "Double-clic : duree (ms)";
 const char P_S_DQ[]  PROGMEM = "Double-clic : tonalite (kHz)";
+const char P_S_DV[]  PROGMEM = "Double-clic : volume (1-10)";
 const char P_S_LD[]  PROGMEM = "Clic long : duree (ms)";
 const char P_S_LQ[]  PROGMEM = "Clic long : tonalite (kHz)";
+const char P_S_LV[]  PROGMEM = "Clic long : volume (1-10)";
 const char P_S_AD[]  PROGMEM = "Alarme : duree (ms)";
 const char P_S_AQ[]  PROGMEM = "Alarme : tonalite (kHz)";
 const char P_S_AV[]  PROGMEM = "Alarme : volume (1-10)";
@@ -312,16 +314,18 @@ MENU(mEcran, TT_ECRAN,
 // Tous ces reglages vivent dans le profil : compatibles MEM 1/2, sauvegarde
 // differee automatique (marquerDirty est appele par le moteur de menus).
 MENU(mSon, TT_SON,
-  NOMBRE (P_S_CD, basic.clicMs,      1, 60, 1),
-  NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
   NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
-  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 1),
+  NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_CD, basic.clicMs,      1, 60, 1),
+  NOMBRE (P_S_DV, basic.dblVolume,   1, 10, 1),
   NOMBRED(P_S_DQ, basic.dblFreq,     5, 40, 1, 10),
-  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 1),
+  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 1),
+  NOMBRE (P_S_LV, basic.longVolume,  1, 10, 1),
   NOMBRED(P_S_LQ, basic.longFreq,    5, 40, 1, 10),
-  NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 1),
-  NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 1),
   NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
+  NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 1),
   BASCULE(P_SONC, basic.sonClic)
 );
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
@@ -553,12 +557,38 @@ void chargerInstrumentsAccueil() {
 void apercuSon(int8_t* val) {
   if (val == &courant->clicMs || val == &courant->clicFreq || val == &courant->volumeClic)
     bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
-  else if (val == &courant->dblDuree || val == &courant->dblFreq)
-    bip(courant->dblDuree, courant->volumeClic, courant->dblFreq * 100);
-  else if (val == &courant->longDuree || val == &courant->longFreq)
-    bip(courant->longDuree, courant->volumeAlarme, courant->longFreq * 100);
+  else if (val == &courant->dblDuree || val == &courant->dblFreq || val == &courant->dblVolume)
+    bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);
+  else if (val == &courant->longDuree || val == &courant->longFreq || val == &courant->longVolume)
+    bip(courant->longDuree, courant->longVolume, courant->longFreq * 100);
   else if (val == &courant->alrmDuree || val == &courant->alrmFreq || val == &courant->volumeAlarme)
     bip(courant->alrmDuree, courant->volumeAlarme, courant->alrmFreq * 100);
+}
+
+// v65 : HIARCHIE DES DUREES pendant le reglage. Quel que soit ce que l'on
+// tourne, les 3 bips de geste restent toujours distincts :
+// clic court < double-clic < clic long (ecart mini 10 ms). Les deux autres
+// durees sont recadrees en cascade puis leurs lignes sont redessinees.
+void encadrerDureesSon(int8_t* modifiee) {
+  if (modifiee == &courant->clicMs) {
+    if (courant->dblDuree <= courant->clicMs)
+      courant->dblDuree = min(100, courant->clicMs + 10);
+    if (courant->longDuree <= courant->dblDuree)
+      courant->longDuree = min(120, courant->dblDuree + 10);
+  } else if (modifiee == &courant->dblDuree) {
+    if (courant->longDuree <= courant->dblDuree)
+      courant->longDuree = min(120, courant->dblDuree + 10);
+    if (courant->clicMs >= courant->dblDuree)
+      courant->clicMs = max(1, courant->dblDuree - 10);
+  } else if (modifiee == &courant->longDuree) {
+    if (courant->dblDuree >= courant->longDuree)
+      courant->dblDuree = max(10, courant->longDuree - 10);
+    if (courant->clicMs >= courant->dblDuree)
+      courant->clicMs = max(1, courant->dblDuree - 10);
+  } else return;
+  // Redessine les 3 lignes de duree si elles sont visibles (indices connus
+  // dans le menu SON : clic=2, double=5, long=8).
+  dessinerLigne(2); dessinerLigne(5); dessinerLigne(8);
 }
 
 void actionClic() {
@@ -995,6 +1025,7 @@ void actionTourner(int crans) {
     int8_t* val = valeurItem(it);
     *val = constrain(*val + crans * it.pas, it.mini, it.maxi);
     apercuSon(val);              // v63 : chaque tour d'encodeur rejoue le son
+    encadrerDureesSon(val);      // v65 : hierarchie des durees garantie
     dessinerLigne(l);
   } else {
     int ancienneSelection = l;

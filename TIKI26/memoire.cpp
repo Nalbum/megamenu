@@ -63,11 +63,15 @@ Params parametresUsine() {
   p.clicMs = 8;                     // Clic bref par defaut
   p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
   // v63 : sons individuels par geste (voir memoire.h pour les unites)
-  p.dblFenetre = 35;                // Fenetre double-clic 350 ms
+  // v65 : durées d'usine plus COURTES, et toujours hiérarchisées :
+  // clic (8) < double-clic (25) < clic long (60). L'alarme reste la plus
+  // franche mais revient a 80 ms.
+  p.dblFenetre = 30;                // Fenetre double-clic 300 ms
   p.clicFreq = 20;                  // Clic court 2000 Hz
-  p.dblDuree = 30;   p.dblFreq = 15;   // Double-clic 30 ms a 1500 Hz
-  p.longDuree = 100; p.longFreq = 9;   // Clic long 100 ms a 900 Hz
-  p.alrmDuree = 120; p.alrmFreq = 18;  // Alarme 120 ms a 1800 Hz
+  p.dblDuree = 25;   p.dblFreq = 15;   // Double-clic 25 ms a 1500 Hz
+  p.longDuree = 60;  p.longFreq = 9;   // Clic long 60 ms a 900 Hz
+  p.alrmDuree = 80;  p.alrmFreq = 18;  // Alarme 80 ms a 1800 Hz
+  p.dblVolume = 4;  p.longVolume = 6;  // v65 : volumes par geste
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = 1;
   p.etatRelais[R_POMPE] = 0;      // La pompe est geree par le mode AUTO
   return p;
@@ -98,6 +102,14 @@ void normaliserParams(Params &p) {
   p.longFreq   = constrain(p.longFreq,   5, 40);
   p.alrmDuree  = constrain(p.alrmDuree, 50, 120);
   p.alrmFreq   = constrain(p.alrmFreq,   5, 40);
+  // v65 : volumes par geste
+  p.dblVolume  = constrain(p.dblVolume,  1, 10);
+  p.longVolume = constrain(p.longVolume, 1, 10);
+  // v65 : HIARCHIE DES DUREES garantie quel que soit le reglage :
+  // bip clic court < bip double-clic < bip clic long (ecart mini 10 ms).
+  if (p.dblDuree <= p.clicMs)    p.dblDuree   = min(100, p.clicMs + 10);
+  if (p.longDuree <= p.dblDuree) p.longDuree  = min(120, p.dblDuree + 10);
+  if (p.clicMs >= p.dblDuree)    p.clicMs     = max(1, p.dblDuree - 10);
   for (byte a = 0; a < 32; a++)
     p.seuilAlarme[a] = constrain(p.seuilAlarme[a], seuilMiniInstrument(a), seuilMaxiInstrument(a));
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = p.etatRelais[i] ? 1 : 0;
@@ -179,11 +191,23 @@ void convertirParamsV31(const LegacyParamsV31 &ancien, Params &nouveau) {
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV31));
   // v63 : la grille v31 se terminait au champ tresLong ; les champs sonores
   // v32 n'existaient pas -> valeurs d'usine.
-  nouveau.dblFenetre = 35;
+  nouveau.dblFenetre = 30;
   nouveau.clicFreq = 20;
-  nouveau.dblDuree = 30;   nouveau.dblFreq = 15;
-  nouveau.longDuree = 100; nouveau.longFreq = 9;
-  nouveau.alrmDuree = 120; nouveau.alrmFreq = 18;
+  nouveau.dblDuree = 25;   nouveau.dblFreq = 15;
+  nouveau.longDuree = 60; nouveau.longFreq = 9;
+  nouveau.alrmDuree = 80; nouveau.alrmFreq = 18;
+  nouveau.dblVolume = 4;   nouveau.longVolume = 6;
+  normaliserParams(nouveau);
+}
+
+// v65 : migration v32 -> v33. La grille v32 se terminait au champ alrmFreq ;
+// les deux volumes par geste n'existaient pas -> valeurs d'usine. Les durées
+// existantes sont conservees puis re-hierarchisees par normaliserParams.
+void convertirParamsV32(const LegacyParamsV32 &ancien, Params &nouveau) {
+  memset(&nouveau, 0, sizeof(nouveau));
+  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV32));
+  nouveau.dblVolume = 4;
+  nouveau.longVolume = 6;
   normaliserParams(nouveau);
 }
 
@@ -587,6 +611,19 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 32) {
+    // Migration v32 -> v33 (v65) : volumes par geste appendus en fin de grille.
+    LegacyParamsV32 a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV32); }
+    basic = parametresUsine();
+    convertirParamsV32(a[1], custom[0]);
+    convertirParamsV32(a[2], custom[1]);
+    // Masques d'accueil relus a l'ANCIENNE adresse AUX (6 + 3 x 125 = 381).
+    const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV32);
+    if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
+      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+    sauverForce();                 // Reecrit immediatement au format 33
   } else if (v == 31) {
     // Migration v31 -> v32 (v63) : nouveaux reglages sonores appendus en fin
     // de grille + journal de bord supprime (l'AUX change d'adresse).

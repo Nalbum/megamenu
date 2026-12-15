@@ -24,7 +24,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 32;
+const byte EEPROM_VERSION = 33;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -79,15 +79,39 @@ struct Params {
   int8_t longFreq;       // Tonalite du clic long, x100 Hz (5..40)
   int8_t alrmDuree;      // Duree du bip d'alarme, ms (50..120)
   int8_t alrmFreq;       // Tonalite de l'alarme, x100 Hz (5..40)
+  // --- Nouveaux champs v33 (apposes EN FIN : migration v32 par simple copie) ---
+  // v65 : chaque geste a son VOLUME propre (avant, double-clic et clic long
+  // reutilisaient les volumes du clic et de l'alarme).
+  int8_t dblVolume;      // Volume du bip de double-clic (1..10)
+  int8_t longVolume;     // Volume du bip de clic long (1..10)
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
-// Params = 125 octets (v32), grille v31 = 117. Sur PC (verification) il ajoute
-// du padding : 132 / 124. Les adresses EEPROM sont TOUJOURS calculees avec
+// Params = 127 octets (v33), grille v32 = 125. Sur PC (verification) il ajoute
+// du padding : 136 / 132. Les adresses EEPROM sont TOUJOURS calculees avec
 // sizeof, donc justes dans les deux cas.
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 125, "Layout EEPROM v32 attendu (AVR) : 125 octets");
+static_assert(sizeof(Params) == 127, "Layout EEPROM v33 attendu (AVR) : 127 octets");
 #else
-static_assert(sizeof(Params) == 132, "Layout EEPROM v32 attendu (PC) : 132 octets");
+static_assert(sizeof(Params) == 136, "Layout EEPROM v33 attendu (PC) : 136 octets");
+#endif
+
+// v65 (version 32) : grille AVANT les volumes par geste v33 (memes octets,
+// dans le meme ordre -> copie directe par memcpy).
+struct LegacyParamsV32 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+  uint32_t masqueFonctions;
+  int8_t clicMs, miLong, tresLong;
+  int8_t dblFenetre, clicFreq, dblDuree, dblFreq, longDuree, longFreq, alrmDuree, alrmFreq;
+};
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV32) == 125, "Grille v32 attendue (AVR) : 125 octets");
+#else
+static_assert(sizeof(LegacyParamsV32) == 132, "Grille v32 attendue (PC) : 132 octets");
 #endif
 
 // v62 (version 31) : grille AVANT les champs sonores v32 (memes octets, dans
