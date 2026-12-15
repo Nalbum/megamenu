@@ -557,6 +557,14 @@ void loop() {
     majTextesDefilants();
   }
 
+  // v72h : notification POSITIVE (bande bleue) — front montant d'un seuil
+  // positif surveille. Gere elle-meme les ecrans masques (veilles, popups).
+  static unsigned long tNotifPos = 0;
+  if (millis() - tNotifPos > 200) {
+    tNotifPos = millis();
+    gererNotificationPos();
+  }
+
   // v72c : l'ecran de veille est STATIQUE — plus aucun tick d'animation.
 
   // SEUL effet de la veille : le retroeclairage

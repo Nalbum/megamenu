@@ -406,6 +406,27 @@ uint32_t causeAlarme() {           // Un bit par fonction, SANS les cales
   return m;
 }
 
+// ---------------------------------------------------------------------------
+//  v72h : SEUIL POSITIF — meme valeur que le seuil d'alarme, SENS OPPOSE.
+//  Alarme "sous 11,8 V" -> positif atteint quand la valeur passe AU-DESSUS de
+//  11,8 V. Ce n'est PAS une alerte : la valeur s'affiche en bleu et une
+//  notification positive silencieuse apparait 4 s (interface).
+// ---------------------------------------------------------------------------
+bool seuilPosAtteint(byte i) {
+  if (i >= NB_FONCTIONS) return false;
+  if (!(courant->masqueFonctions & (1UL << i))) return false; // Fonction desactivee
+  if (!(courant->seuilPosMasque & (1UL << i))) return false;  // Positif non active
+  float seuil = courant->seuilAlarme[i] / 10.0f;
+  float v = valeurInstrument(i);
+  return (courant->seuilBasMasque & (1UL << i)) ? (v > seuil) : (v < seuil);
+}
+
+uint32_t causePositif() {          // Un bit par fonction au seuil positif
+  uint32_t m = 0;
+  for (byte i = 0; i < NB_FONCTIONS; i++) if (seuilPosAtteint(i)) m |= (1UL << i);
+  return m;
+}
+
 bool alerteCales() { return caleBab || caleTri; }
 bool alerteQuelconque() { return alerteCales() || (causeAlarme() != 0); }
 

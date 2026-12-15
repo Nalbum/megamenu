@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 35;
+const byte EEPROM_VERSION = 36;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -91,17 +91,42 @@ struct Params {
   // --- Nouveaux champs v34 (apposes EN FIN : migration v33 par simple copie) ---
   int8_t veille1;        // v72d : delai de l'ECRAN DE VEILLE (index MS_VEILLE1,
                          // 30 s..5 min). L'extinction totale reste 'veille', EN PLUS.
+  // --- Nouveaux champ v36 (appose EN FIN : migration v35 par simple copie) ---
+  // v72h : surveillance POSITIVE par fonction. bit i = 1 -> la fonction i
+  // possede un second seuil, de sens OPPOSE a l'alarme (alarme "sous S" ->
+  // positif "au-dessus de S") : la valeur s'affiche en BLEU et une
+  // notification positive (jamais sonore) est affichee 4 s.
+  uint32_t seuilPosMasque;
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
-// Params = 128 octets (v34), grille v33 = 127. Sur PC (verification) il ajoute
-// du padding : les adresses EEPROM sont TOUJOURS calculees avec sizeof,
+// Params = 132 octets (v36, seuilPosMasque appendu). Sur PC (verification) il
+// ajoute du padding : les adresses EEPROM sont TOUJOURS calculees avec sizeof,
 // donc justes dans les deux cas.
-// La grille ne change PAS en v35 (seules les tables MS_VEILLE1/2 du .ino
-// sont retrecies a 4 choix) : les static_assert v34 restent valables.
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 128, "Layout EEPROM v35 attendu (AVR) : 128 octets");
+static_assert(sizeof(Params) == 132, "Layout EEPROM v36 attendu (AVR) : 132 octets");
 #else
-static_assert(sizeof(Params) == 136, "Layout EEPROM v35 attendu (PC) : 136 octets (veille1 dans un trou de padding)");
+static_assert(sizeof(Params) == 140, "Layout EEPROM v36 attendu (PC) : 140 octets");
+#endif
+
+// v72h (version 36) : grille AVANT le champ seuilPosMasque (memes octets,
+// dans le meme ordre -> copie directe par memcpy).
+struct LegacyParamsV35 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+  uint32_t masqueFonctions;
+  int8_t clicMs, miLong, tresLong;
+  int8_t dblFenetre, clicFreq, dblDuree, dblFreq, longDuree, longFreq, alrmDuree, alrmFreq;
+  int8_t dblVolume, longVolume;
+  int8_t veille1;
+};
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV35) == 128, "Grille v35 attendue (AVR) : 128 octets");
+#else
+static_assert(sizeof(LegacyParamsV35) == 136, "Grille v35 attendue (PC) : 136 octets");
 #endif
 
 // v71 (version 33) : grille AVANT le champ veille1 (memes octets, dans le

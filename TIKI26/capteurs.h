@@ -106,6 +106,8 @@ extern uint32_t masqueAlarmePrecedent;     // Memoire pour detecter changements
 
 bool enAlerte(byte i);           // La fonction i depasse-t-elle son seuil ?
 uint32_t causeAlarme();          // bit i = fonction i en alerte
+bool seuilPosAtteint(byte i);    // v72h : seuil POSITIF atteint (sens oppose)
+uint32_t causePositif();         // v72h : bit i = fonction i au seuil positif
 bool alerteCales();              // Une cale est mouillee
 bool alerteQuelconque();         // Cales OU instruments (LED, triangle, popup)
 bool popupAlarmeVisible();       // La popup rouge doit-elle etre affichee ?

@@ -252,6 +252,16 @@ void convertirParamsV34(const Params &ancien, Params &nouveau) {
   normaliserParams(nouveau);
 }
 
+// v72h : migration v35 -> v36. Champ seuilPosMasque appendu en fin de grille
+// (surveillance POSITIVE, sens oppose du seuil d'alarme) : desactivee partout
+// apres migration. La zone AUX (masques d'accueil + ordres) change d'adresse
+// car les grilles grandissent de 4 octets : elle est recopiee integralement.
+void convertirParamsV35(const LegacyParamsV35 &ancien, Params &nouveau) {
+  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV35));
+  nouveau.seuilPosMasque = 0;
+  normaliserParams(nouveau);
+}
+
 void convertirParamsV30(const LegacyParamsV30 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV30));
@@ -733,6 +743,27 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 35) {
+    // Migration v35 -> v36 (v72h) : champ seuilPosMasque appendu en fin de
+    // grille. La zone AUX bouge (grilles + 4 octets) : magic + masques
+    // d'accueil + ordres recopies a l'identique (copie ARRIERE, les zones
+    // se chevauchent partiellement).
+    LegacyParamsV35 a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV35); }
+    basic = parametresUsine();
+    convertirParamsV35(a[1], custom[0]);
+    convertirParamsV35(a[2], custom[1]);
+    const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV35);
+    if (EEPROM.read(OLD_AUX) == AUX_MAGIC) {
+      for (int k = 48; k >= 0; k--) EEPROM.update(EEPROM_ADDR_AUX + k, EEPROM.read(OLD_AUX + k));
+      for (byte i = 0; i < 3; i++) {
+        EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
+        EEPROM.get(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
+        EEPROM.get(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
+      }
+    }
+    sauverForce();                 // Reecrit immediatement au format 36
   } else if (v == 34) {
     // Migration v34 -> v35 (v72d) : grille IDENTIQUE, on relit 3 Params
     // tels quels puis on remappe les index des 2 veilles vers les

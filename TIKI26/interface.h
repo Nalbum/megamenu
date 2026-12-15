@@ -239,6 +239,7 @@ void ouvrirNavigateurFonctions();
 void ouvrirFoncPicker();                  // Double-clic dans le navigateur
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerFoncPicker();
+void gererNotificationPos();              // v72h : bande bleue seuil positif
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
 void dessinerSelectionPagePrincipale();

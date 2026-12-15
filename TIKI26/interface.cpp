@@ -916,7 +916,7 @@ void actionClic() {
     }
     if (editionAlarme) {
       byte iFiche = fonctionDeLigneAlarme(alarmeInstrumentSelection);
-      if (modeActuel == 0 && alarmeChampSelection <= 2) {
+      if (modeActuel == 0 && alarmeChampSelection <= 3) {   // v72h : POSITIF aussi verrouille en Basic
         pendingAction = PENDING_RECLIC;
         ouvrirPopupMemoire(0);
         dessinerMenu();
@@ -933,6 +933,10 @@ void actionClic() {
       } else if (alarmeChampSelection == 2) {
         seuilAlarmeEnEdition = !seuilAlarmeEnEdition;
         dessinerAideFicheAlarme();
+      } else if (alarmeChampSelection == 3) {               // v72h : bascule POSITIF
+        courant->seuilPosMasque ^= (1UL << iFiche);
+        marquerDirty();
+        dessinerChampAlarme(3);
       } else {
         editionAlarme = false;
         seuilAlarmeEnEdition = false;
@@ -1220,7 +1224,7 @@ void actionTourner(int crans) {
       } else {
         byte ancienne = alarmeChampSelection;
         seuilAlarmeEnEdition = false;
-        alarmeChampSelection = (alarmeChampSelection + crans + 4) % 4;
+        alarmeChampSelection = (alarmeChampSelection + crans + 5) % 5;   // v72h : 5 champs
         if (ancienne != alarmeChampSelection) {
           dessinerChampAlarme(ancienne);
           dessinerChampAlarme(alarmeChampSelection);
@@ -1855,7 +1859,12 @@ void dessinerBarreSeuil(int x, int y, byte ins) {
   float v = valeurInstrument(ins);
   bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
   bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
-  uint16_t coul = enAlerte(ins) ? C_ROUGE : (surveille ? C_ORANGE_FIXE : C_BLEU_BARRE);
+  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  // v72h : rouge si alerte, BLEU si seuil positif atteint, orange si
+  // surveillance sans depassement, bleu fonce sinon.
+  uint16_t coul = enAlerte(ins) ? C_ROUGE
+                : (seuilPosAtteint(ins) ? C_BLEU
+                : (surveille ? C_ORANGE_FIXE : C_BLEU_BARRE));
   float ratio = 0.0f;
   if (seuil > 0.0f && v > 0.0f) {
     ratio = seuilHaut ? (v / seuil) : (seuil / v);
@@ -1865,6 +1874,9 @@ void dessinerBarreSeuil(int x, int y, byte ins) {
   if (remplie < 1) remplie = 1;
   tft.fillRect(xb, yb, wb, hb, C_LIGNE);
   tft.fillRect(xb, yb, remplie, hb, coul);
+  // v72h : marqueur BLEU du seuil positif (meme position que le seuil :
+  // c'est le meme chiffre, pris dans le sens oppose).
+  if (posActif) tft.fillRect(xb + wb - 2, yb - 1, 2, hb + 2, C_BLEU);
 }
 
 void dessinerEnteteCarte(int x, int y, byte ins) {
@@ -1913,7 +1925,8 @@ void majValeurCarte(byte slot, bool force) {
   if (ins < 0) return;
   float v = valeurInstrument((byte)ins);
   int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
-  scaled = scaled * 2 + (enAlerte((byte)ins) ? 1 : 0);
+  // v72h : l'empreinte suit aussi l'etat du seuil positif (couleur bleue)
+  scaled = scaled * 4 + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
   char moy[20];
   construireMoyennesTxt((byte)ins, moy, sizeof(moy));
   uint16_t h = 0;
@@ -1926,7 +1939,9 @@ void majValeurCarte(byte slot, bool force) {
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteLongInstrument((byte)ins, ul, sizeof(ul));
     tft.setTextSize(3);
-    tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_BLANC, C_PANNEAU);
+    // v72h : valeur en BLEU quand le seuil positif est atteint
+    tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
+                     : (seuilPosAtteint((byte)ins) ? C_BLEU : C_BLANC), C_PANNEAU);
     tft.setCursor(x + 8, y + 19);
     tft.print(nb);
     tft.setTextSize(1);
@@ -2059,9 +2074,13 @@ void dessinerCelluleSecondaire(byte i) {
   lireUniteInstrument((byte)ins, un, sizeof(un));
   dessinerTexteDefilant(x + 4, 186, 52, nom, C_GRIS, C_PANNEAU);
   float v = valeurInstrument((byte)ins);
-  celluleValAffichee[i] = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
+  // v72h : empreinte identique a majValeursCellulesSecondaires (valeur + etats)
+  celluleValAffichee[i] = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f)) * 4
+                        + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
   dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
-  tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_TURQ, C_PANNEAU);
+  // v72h : valeur en BLEU quand le seuil positif est atteint
+  tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
+                   : (seuilPosAtteint((byte)ins) ? C_BLEU : C_TURQ), C_PANNEAU);
   tft.setCursor(x + 4, 200);
   tft.print(nb); tft.print(un);
 }
@@ -2084,17 +2103,20 @@ void majValeursCellulesSecondaires() {
     if (ins != celluleInsAffichee[i]) continue;
     float v = valeurInstrument((byte)ins);
     int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
-    if (scaled == celluleValAffichee[i]) continue;
+    // v72h : l'empreinte suit aussi l'etat du seuil positif
+    int empreinte = scaled * 4 + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
+    if (empreinte == celluleValAffichee[i]) continue;
     int x = i * 60;
     tft.fillRect(x + 3, 198, 54, 11, C_PANNEAU);
     char nb[12], un[6];
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteInstrument((byte)ins, un, sizeof(un));
     tft.setTextSize(1);
-    tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE : C_TURQ, C_PANNEAU);
+    tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
+                     : (seuilPosAtteint((byte)ins) ? C_BLEU : C_TURQ), C_PANNEAU);
     tft.setCursor(x + 4, 200);
     tft.print(nb); tft.print(un);
-    celluleValAffichee[i] = scaled;
+    celluleValAffichee[i] = empreinte;
   }
 }
 
@@ -2760,12 +2782,14 @@ void dessinerFicheAlarme() {
 #else
   tft.print(F("SOURCE : CAPTEUR / BUS"));
 #endif
-  const char* labels[4] = {"Surveillance", "Declenchement", "Seuil", "Retour"};
-  for (byte k = 0; k < 4; k++) {
-    int y = 126 + k * 21;
+  // v72h : 5 champs (POSITIF ajoute), lignes de 19 px pour rester dans la carte
+  const char* labels[5] = {"Surveillance", "Declenchement", "Seuil", "Positif", "Retour"};
+  for (byte k = 0; k < 5; k++) {
+    int y = 122 + k * 19;
     bool pointe = (k == alarmeChampSelection);
     uint16_t bg = pointe ? C_SELECT : C_PANNEAU;
-    tft.fillRoundRect(12, y, 216, 18, 3, bg);
+    tft.fillRoundRect(12, y, 216, 17, 3, bg);
+    tft.setTextSize(1);
     tft.setTextColor(pointe ? C_SEL_TXT : C_BLANC, bg);
     tft.setCursor(18, y + 5);
     tft.print(labels[k]);
@@ -2774,6 +2798,7 @@ void dessinerFicheAlarme() {
     if (k == 0)      tft.print((courant->alarmesMasque & (1UL << i)) ? F("ON") : F("OFF"));
     else if (k == 1) tft.print((courant->seuilBasMasque & (1UL << i)) ? F("SOUS LE SEUIL") : F("AU-DESSUS"));
     else if (k == 2) { dtostrf(courant->seuilAlarme[i] / 10.0f, 1, 1, v); tft.print(v); tft.print(' '); tft.print(un); }
+    else if (k == 3) tft.print((courant->seuilPosMasque & (1UL << i)) ? F("OUI") : F("NON"));
     else             tft.print(F("RETOUR LISTE"));
   }
   dessinerAideFicheAlarme();
@@ -2793,13 +2818,13 @@ void dessinerPageAlarmes() {
 }
 
 void dessinerChampAlarme(byte champ) {
-  if (champ > 3 || !editionAlarme) return;
+  if (champ > 4 || !editionAlarme) return;
   byte i = fonctionDeLigneAlarme(alarmeInstrumentSelection);
-  int y = 126 + champ * 21;
+  int y = 122 + champ * 19;
   bool pointe = (champ == alarmeChampSelection);
   uint16_t bg = pointe ? C_SELECT : C_PANNEAU;
-  const char* labels[4] = {"Surveillance", "Declenchement", "Seuil", "Retour"};
-  tft.fillRoundRect(12, y, 216, 18, 3, bg);
+  const char* labels[5] = {"Surveillance", "Declenchement", "Seuil", "Positif", "Retour"};
+  tft.fillRoundRect(12, y, 216, 17, 3, bg);
   tft.setTextSize(1);
   tft.setTextColor(pointe ? C_SEL_TXT : C_BLANC, bg);
   tft.setCursor(18, y + 5);
@@ -2813,7 +2838,8 @@ void dessinerChampAlarme(byte champ) {
     dtostrf(courant->seuilAlarme[i] / 10.0f, 1, 1, v);
     lireUniteInstrument(i, un, sizeof(un));
     tft.print(v); tft.print(' '); tft.print(un);
-  } else               tft.print(F("RETOUR LISTE"));
+  } else if (champ == 3) tft.print((courant->seuilPosMasque & (1UL << i)) ? F("OUI") : F("NON"));
+  else                   tft.print(F("RETOUR LISTE"));
 }
 
 void dessinerValeurFicheAlarme() {
@@ -3155,6 +3181,56 @@ void construirePagesFonctions() {
   if (foncBrowseSel >= foncNbPages) foncBrowseSel = 0;
 }
 
+// ===========================================================================
+//  v72h : NOTIFICATION POSITIVE (bleue, silencieuse, 4 s)
+//  Un front montant sur un seuil positif surveille affiche une bande bleue
+//  sous la barre d'en-tete : "SEUIL POSITIF <NOM> ATTEINT :)". Ce n'est PAS
+//  une alerte : jamais de son, jamais de popup modale.
+// ===========================================================================
+byte notifPosFonction = 255;          // Fonction notifiee (255 = aucune)
+unsigned long notifPosFin = 0;        // millis() d'expiration (0 = inactive)
+
+bool notifPosMasquee() {              // Un ecran modal interdit la bande bleue
+  return ecranNoir || veilleEcran || veilleAlarme || pagePicker || homePicker ||
+         foncPicker || mareeOuvert || popupMemoire || confirmation != CONF_NONE ||
+         popupAlarmeVisible();
+}
+
+void dessinerNotificationPos() {
+  char nom[14];
+  lireNomInstrument(notifPosFonction, nom, sizeof(nom));
+  tft.fillRect(0, 34, 240, 14, C_BLEU);
+  tft.setTextSize(1);
+  tft.setTextColor(0xFFFF, C_BLEU);
+  tft.setCursor(6, 38);
+  tft.print(F("SEUIL POSITIF "));
+  tft.print(nom);
+  tft.print(F(" ATTEINT :)"));
+}
+
+void gererNotificationPos() {
+  static uint32_t precedent = 0;
+  uint32_t m = causePositif();
+  uint32_t nouveaux = m & ~precedent;     // Fronts montants uniquement
+  precedent = m;
+  if (notifPosFin) {
+    if (millis() >= notifPosFin) {        // 4 s ecoulees : on rend l'ecran
+      notifPosFin = 0;
+      notifPosFonction = 255;
+      if (!notifPosMasquee()) dessinerMenu();   // Redessine la page (efface la bande)
+      return;
+    }
+    if (!notifPosMasquee()) dessinerNotificationPos();  // Persiste malgre les rafraichissements
+    return;
+  }
+  if (nouveaux && !notifPosMasquee()) {
+    for (byte i = 0; i < NB_FONCTIONS; i++)
+      if (nouveaux & (1UL << i)) { notifPosFonction = i; break; }
+    notifPosFin = millis() + 4000;
+    dessinerNotificationPos();
+  }
+}
+
 void ouvrirNavigateurFonctions() {
   fermerEcrans();                       // ferme pickers/menus/popups
   construirePagesFonctions();
@@ -3172,8 +3248,34 @@ void ouvrirFoncPicker() {
   ajusterFenetreFoncPicker();
 }
 
-// Page PLEIN ECRAN d'une fonction. complet=false : ne redessine que la valeur
-// (rafraichissement de la seconde, sans clignoter).
+// v72h : BARRE DE PROGRESSION grande taille de la page fonction. Meme
+// logique que la barre des cartes de l'accueil (remplie vers le seuil) avec
+// le marqueur BLEU du seuil positif a l'extremite.
+void dessinerBarreFonction(byte ins, int x, int y, int w, int h) {
+  float seuil = courant->seuilAlarme[ins] / 10.0f;
+  float v = valeurInstrument(ins);
+  bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
+  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
+  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  uint16_t coul = enAlerte(ins) ? C_ROUGE
+                : (seuilPosAtteint(ins) ? C_BLEU
+                : (surveille ? C_ORANGE_FIXE : C_BLEU_BARRE));
+  float ratio = 0.0f;
+  if (seuil > 0.0f && v > 0.0f) {
+    ratio = seuilHaut ? (v / seuil) : (seuil / v);
+    ratio = constrain(ratio, 0.0f, 1.0f);
+  }
+  int remplie = (int)(ratio * w + 0.5f);
+  if (remplie < 1) remplie = 1;
+  tft.fillRect(x, y, w, h, C_LIGNE);
+  tft.fillRect(x, y, remplie, h, coul);
+  if (posActif) tft.fillRect(x + w - 2, y - 1, 2, h + 2, C_BLEU);
+}
+
+// Page PLEIN ECRAN d'une fonction — v72h : refonte graphique dans le style
+// des CARTES de l'accueil principal (panneau arrondi, bord d'alerte, barre
+// de progression, MIN/MAX, moyennes), avec plus d'espacement.
+// complet=false : ne redessine que la valeur + la barre (1 fois par seconde).
 void dessinerPageFonction(bool complet) {
   if (foncNbPages == 0) {               // aucune fonction -> boite aux lettres
     dessinerEcranSansFonctions();
@@ -3182,84 +3284,104 @@ void dessinerPageFonction(bool complet) {
   byte ins = foncPage[foncBrowseSel];
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
+  bool alerte = enAlerte(ins);
+  bool pos = seuilPosAtteint(ins);
+  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
+  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
   if (complet) {
     tft.fillScreen(C_NUIT);
     char nom[14];
     lireNomInstrument(ins, nom, sizeof(nom));
     dessinerBandeau(nom, dessinerIconeGauge, C_TURQ);
-    if (enAlerte(ins)) tft.drawRect(1, 35, 238, 203, C_ROUGE);   // cadre d'alerte
+    // --- Carte principale, style accueil, bords 8..232 / 40..218 ---
+    tft.fillRoundRect(8, 40, 224, 178, 7, C_PANNEAU);
   }
-  char nom[14];
-  float v = valeurInstrument(ins);
-  bool alerte = enAlerte(ins);
-  // --- Valeur en GRAND (taille 4) + unite (taille 2) ---
-  tft.fillRect(6, 44, 228, 52, C_NUIT);
-  char vs[12], us[8];
-  dtostrf(v, 0, decimalesInstrument(ins), vs);
+  // Le cadre suit l'etat d'alerte meme entre deux rafraichissements complets
+  tft.drawRoundRect(8, 40, 224, 178, 7, alerte ? C_ROUGE : C_LIGNE);
+  char us[8];
   lireUniteInstrument(ins, us, sizeof(us));
+  float v = valeurInstrument(ins);
+  // --- L1 : seuil a droite de l'entete de carte (comme les cartes accueil) ---
+  if (complet) {
+    char ss[10];
+    dtostrf(courant->seuilAlarme[ins] / 10.0f, 1, decimalesInstrument(ins), ss);
+    bool sous = (courant->seuilBasMasque & (1UL << ins)) != 0;
+    tft.setTextSize(1);
+    tft.setTextColor(C_ORANGE, C_PANNEAU);
+    tft.setCursor(120, 47);
+    tft.print(F("SEUIL "));
+    tft.print(sous ? F("< ") : F("> "));
+    tft.print(ss); tft.print(' '); tft.print(us);
+  }
+  // --- L2 : grande valeur + unite ---
+  tft.fillRect(14, 56, 212, 44, C_PANNEAU);
+  char vs[12];
+  dtostrf(v, 1, decimalesInstrument(ins), vs);
   tft.setTextSize(4);
-  tft.setTextColor(alerte ? C_ROUGE : C_TURQ, C_NUIT);
-  tft.setCursor(14, 52);
+  tft.setTextColor(alerte ? C_ROUGE : (pos ? C_BLEU : C_TURQ), C_PANNEAU);
+  tft.setCursor(16, 60);
   tft.print(vs);
   tft.setTextSize(2);
-  tft.setTextColor(C_GRIS, C_NUIT);
-  tft.setCursor(14, 88);
+  tft.setTextColor(C_GRIS, C_PANNEAU);
+  tft.setCursor(16, 90);
   tft.print(us);
-  if (!complet) return;
-  // --- Seuil + etat de l'alarme ---
-  char us2[8];
-  lireUniteInstrument(ins, us2, sizeof(us2));
-  char ss[10];
-  dtostrf(courant->seuilAlarme[ins] / 10.0f, 0, decimalesInstrument(ins), ss);
-  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
-  bool sous = (courant->seuilBasMasque & (1UL << ins)) != 0;
-  tft.fillRoundRect(10, 102, 220, 20, 4, C_PANNEAU);
+  // --- L3 : barre de progression + MIN / MAX dessous ---
+  dessinerBarreFonction(ins, 16, 108, 208, 8);
+  char mm[40];
+  construireMinMaxTxt(ins, mm, sizeof(mm));
+  tft.fillRect(14, 120, 212, 10, C_PANNEAU);
   tft.setTextSize(1);
-  tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(20, 108);
-  tft.print(F("SEUIL "));
-  tft.print(sous ? F("< ") : F("> "));
-  tft.print(ss); tft.print(' '); tft.print(us2);
-  tft.fillRoundRect(10, 126, 220, 20, 4, C_PANNEAU);
-  tft.setTextColor(surveille ? C_VERT_FIXE : C_ROSE, C_PANNEAU);
-  tft.setCursor(20, 132);
-  tft.print(F("ALARME "));
-  tft.print(surveille ? F("ACTIVEE") : F("DESACTIVEE"));
-  // --- Moyennes 1min / 30min / 3h ---
+  tft.setTextColor(C_GRIS, C_PANNEAU);
+  tft.setCursor(16, 122);
+  tft.print(mm);
+  if (!complet) return;
+  // --- L4 : moyennes 1min / 30min / 3h (3 boites espacees) ---
   static const char* LB[3] = {"1MIN", "30MIN", "3H"};
   for (byte f = 0; f < 3; f++) {
-    int x = 10 + f * 74;
-    tft.fillRoundRect(x, 152, 70, 34, 4, C_PANNEAU);
-    tft.setTextColor(C_MENTHE, C_PANNEAU);
-    tft.setCursor(x + 6, 156);
+    int x = 14 + f * 72;
+    tft.fillRoundRect(x, 134, 68, 32, 4, C_NUIT);
+    tft.drawRoundRect(x, 134, 68, 32, 4, C_LIGNE);
+    tft.setTextSize(1);
+    tft.setTextColor(C_MENTHE, C_NUIT);
+    tft.setCursor(x + 6, 138);
     tft.print(LB[f]);
-    tft.setTextColor(C_BLANC, C_PANNEAU);
-    tft.setCursor(x + 6, 168);
+    tft.setTextSize(2);
+    tft.setTextColor(C_BLANC, C_NUIT);
+    tft.setCursor(x + 6, 150);
     if (moyenneDispo(ins, f)) {
       char ms[10];
-      dtostrf(lireMoyenne(ins, f), 0, decimalesInstrument(ins), ms);
+      dtostrf(lireMoyenne(ins, f), 1, decimalesInstrument(ins), ms);
       tft.print(ms);
     } else {
       tft.print(F("---"));
     }
   }
-  // --- MIN / MAX historiques ---
-  char mm[40];
-  construireMinMaxTxt(ins, mm, sizeof(mm));
-  tft.fillRect(10, 192, 220, 12, C_NUIT);
+  // --- L5 : etat de l'alarme et du seuil positif ---
+  tft.fillRect(14, 172, 212, 26, C_PANNEAU);
   tft.setTextSize(1);
-  tft.setTextColor(C_GRIS, C_NUIT);
-  tft.setCursor(10, 194);
-  tft.print(mm);
-  // --- Indicateur de page + rappel des gestes ---
+  tft.setTextColor(surveille ? C_VERT_FIXE : C_ROSE, C_PANNEAU);
+  tft.setCursor(16, 174);
+  tft.print(F("ALARME "));
+  tft.print(surveille ? F("ACTIVEE") : F("DESACTIVEE"));
+  tft.setTextColor(posActif ? C_BLEU : C_GRIS, C_PANNEAU);
+  tft.setCursor(16, 188);
+  tft.print(F("POSITIF "));
+  if (posActif) {
+    tft.print(F("OUI ("));
+    tft.print((courant->seuilBasMasque & (1UL << ins)) ? F("AU-DESSUS") : F("SOUS"));
+    tft.print(F(" LE SEUIL)"));
+  } else {
+    tft.print(F("NON"));
+  }
+  // --- Pied : indicateur de page + rappel des gestes ---
   tft.setTextSize(2);
-  tft.setTextColor(C_BLANC, C_NUIT);
-  tft.setCursor(98, 214);
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(182, 202);
   tft.print(foncBrowseSel + 1); tft.print('/'); tft.print(foncNbPages);
   tft.setTextSize(1);
-  tft.setTextColor(C_GRIS, C_NUIT);
-  tft.setCursor(150, 219);
-  tft.print(F("CLIC ACCUEIL"));
+  tft.setTextColor(C_GRIS, C_PANNEAU);
+  tft.setCursor(16, 206);
+  tft.print(F("CLIC ACCUEIL  DBL-Clic PAGES"));
 }
 
 // --- Selecteur de pages DEDIE au navigateur (meme concept que celui du
@@ -3292,7 +3414,9 @@ void dessinerLigneFoncPicker(byte i) {
   float v = valeurInstrument(ins);
   char vs[10];
   dtostrf(v, 0, decimalesInstrument(ins), vs);
-  tft.setTextColor(enAlerte(ins) ? C_ROUGE : C_TURQ, bg);
+  // v72h : valeur en BLEU quand le seuil positif est atteint
+  tft.setTextColor(enAlerte(ins) ? C_ROUGE
+                   : (seuilPosAtteint(ins) ? C_BLEU : C_TURQ), bg);
   tft.setCursor(168, y + 7);
   tft.print(vs);
 }
