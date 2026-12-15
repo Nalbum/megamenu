@@ -395,6 +395,11 @@ bool enAlerte(byte i) {
   if (i >= NB_FONCTIONS) return false;
   if (!(courant->masqueFonctions & (1UL << i))) return false; // Fonction desactivee
   if (!(courant->alarmesMasque & (1UL << i))) return false; // Non surveillee
+  // v72r : POSITIF coche = l'alarme change de SENS pour cette fonction :
+  // plus JAMAIS d'alerte negative (popup, journal, alarmes en cours). Le
+  // depassement positif s'affiche en bleu + bandeau POSITIF de la page
+  // ALERTES, ce n'est pas une alarme.
+  if (courant->seuilPosMasque & (1UL << i)) return false;
   float seuil = courant->seuilAlarme[i] / 10.0f;
   float v = valeurInstrument(i);
   return (courant->seuilBasMasque & (1UL << i)) ? (v < seuil) : (v > seuil);

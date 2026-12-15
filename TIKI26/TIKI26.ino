@@ -563,6 +563,9 @@ void loop() {
     // remontait toute seule au milieu de l'ecran de veille).
     tDefile = millis();
     majTextesDefilants();
+    // v72r : defilement fluide du bandeau POSITIF de la page ALERTES
+    if (!profondeur && page == PAGE_ALERTES && !popupAlarmeVisible())
+      majBandeauPositifAlertes();
   }
 
   // v72j : SEUIL POSITIF — ce n'est PAS une alerte : un bip-bip bref au

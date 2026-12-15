@@ -2373,28 +2373,54 @@ void dessinerLigneJournalAlerte(byte i, int y) {
   tft.print(e.sousSeuil ? '<' : '>');
 }
 
-// Titre + les 4 lignes de journal visibles
+// Titre + les 4 lignes de journal visibles (v72r : compactees a 12 px pour
+// laisser la place au bandeau fin POSITIF au-dessus)
 void dessinerZoneJournalAlertes() {
   byte nb = journalAlarmesNombre();
-  tft.fillRect(0, 150, 240, 70, C_NUIT);
+  tft.fillRect(0, 150, 240, 72, C_NUIT);
   tft.setTextSize(1);
   tft.setTextColor(C_MENTHE, C_NUIT);
-  tft.setCursor(10, 152);
+  tft.setCursor(10, 162);
   tft.print(F("JOURNAL : "));
   tft.print(nb);
   tft.print(F(" ALARME(S) HORODATEE(S)"));
-  tft.drawFastHLine(6, 160, 228, C_LIGNE);
+  tft.drawFastHLine(6, 170, 228, C_LIGNE);
   if (nb == 0) {
     tft.setTextColor(C_GRIS, C_NUIT);
-    tft.setCursor(10, 168);
+    tft.setCursor(10, 176);
     tft.print(F("(vide)"));
     return;
   }
   byte visibles = min(nb, (byte)4);
   for (byte k = 0; k < visibles; k++) {
     byte idx = (journalDebutAlertes + k) % nb;
-    dessinerLigneJournalAlerte(idx, 164 + k * 14);
+    dessinerLigneJournalAlerte(idx, 172 + k * 12);
   }
+}
+
+// v72r : bandeau TRES FIN des alarmes POSITIVES declenchees, entre les
+// alertes en cours et le journal (page ALERTES). Ce ne sont PAS des
+// alarmes : texte BLEU qui defile horizontalement (noms + valeurs).
+void majBandeauPositifAlertes() {
+  static bool etaitVisible = false;
+  uint32_t pos = causePositif();
+  if (!pos) {
+    if (etaitVisible) { tft.fillRect(0, 150, 240, 10, C_NUIT); etaitVisible = false; }
+    return;
+  }
+  etaitVisible = true;
+  char txt[190];
+  int n = snprintf(txt, sizeof(txt), "POSITIF : ");
+  for (byte i = 0; i < NB_FONCTIONS && n < (int)sizeof(txt) - 26; i++) {
+    if (!(pos & (1UL << i))) continue;
+    char nom[12], un[6], v[10];
+    lireNomInstrument(i, nom, sizeof(nom));
+    lireUniteInstrument(i, un, sizeof(un));
+    dtostrf(valeurInstrument(i), 1, decimalesInstrument(i), v);
+    n += snprintf(txt + n, (size_t)(sizeof(txt) - n), "%s %s%s   ", nom, v, un);
+  }
+  tft.fillRect(0, 150, 240, 10, C_NUIT);
+  dessinerTexteDefilant(6, 151, 228, txt, C_BLEU, C_NUIT);
 }
 
 void dessinerPageAlertes() {
@@ -2494,22 +2520,23 @@ void majPageAlertes() {
       dessinerLigneAlerte(liste[selPrecedente], 54 + selPrecedente * 32);
     } else if (selPrecedente < nb + jvis && nbj) {
       byte kp = selPrecedente - nb;
-      dessinerLigneJournalAlerte((journalDebutAlertes + kp) % nbj, 164 + kp * 14);
+      dessinerLigneJournalAlerte((journalDebutAlertes + kp) % nbj, 172 + kp * 12);
     }
     if (alertesSelection < nb) {
       dessinerLigneAlerte(liste[alertesSelection], 54 + alertesSelection * 32);
     } else if (nbj) {
       byte k = alertesSelection - nb;
-      dessinerLigneJournalAlerte((journalDebutAlertes + k) % nbj, 164 + k * 14);
+      dessinerLigneJournalAlerte((journalDebutAlertes + k) % nbj, 172 + k * 12);
     }
     selPrecedente = alertesSelection;
   }
   if (total && alertesChoix) {         // v72m : cadre seulement en mode choix
     int y, hb;
     if (alertesSelection < nb) { y = 54 + alertesSelection * 32 - 2; hb = 30; }
-    else { byte k = alertesSelection - nb; y = 164 + k * 14 - 1; hb = 16; }
+    else { byte k = alertesSelection - nb; y = 172 + k * 12 - 1; hb = 14; }
     tft.drawRoundRect(5, y, 230, hb, 3, C_JAUNE);
   }
+  majBandeauPositifAlertes();          // v72r : bandeau POSITIF (bleu, defilant)
 }
 // ===========================================================================
 //  SECTION PAGE ALARMES
@@ -2775,7 +2802,19 @@ void assurerLigneVisibleAlarmes() {
   // Saut de page, comme les menus : si la selection sort de la fenetre,
   // la nouvelle fenetre commence SUR la selection (selection en haut).
   if (alarmeInstrumentSelection < premiereLigneAlarmes) {
-    premiereLigneAlarmes = alarmeInstrumentSelection;     // Saut vers le haut
+    // v72r : saut de page SYMETRIQUE en remontee — la selection finit EN BAS
+    // de la fenetre (la descente, elle, la met EN HAUT). Avant, la remontee
+    // ne defilait qu'une ligne par crang, beaucoup plus lente.
+    byte deb = alarmeInstrumentSelection;
+    int h = (deb == 0) ? HAUT_LIGNE0 : HAUT_LIGNE;
+    while (deb > 0) {
+      byte prec = deb - 1;
+      int hp = (prec == 0) ? HAUT_LIGNE0 : HAUT_LIGNE;
+      if (h + hp > 182) break;
+      h += hp;
+      deb = prec;
+    }
+    premiereLigneAlarmes = deb;
     return;
   }
   int h = 0;

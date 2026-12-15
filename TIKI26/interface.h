@@ -210,6 +210,7 @@ void majAccueil();
 bool alerteNonAffichee();
 void dessinerPageAlertes();
 void majPageAlertes();
+void majBandeauPositifAlertes();     // v72r : bandeau fin des depassements positifs
 void dessinerPageAlarmes();
 void dessinerListeAlarmes();
 void dessinerLigneListeAlarme(byte ligne, int y);
