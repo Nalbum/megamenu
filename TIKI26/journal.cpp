@@ -30,3 +30,30 @@ const EntreeJournal& journalAlarmesEntree(byte i) {
   byte index = (byte)((tete + JOURNAL_ALARMES_MAX - 1 - i) % JOURNAL_ALARMES_MAX);
   return entrees[index];
 }
+
+// ---------------------------------------------------------------------------
+//  v72s : JOURNAL DES DEPASSEMENTS POSITIFS — meme tampon circulaire (10 max,
+//  on ecrase la plus ancienne), SEPARÉ du journal des alarmes rouges.
+static EntreeJournal positifs[JOURNAL_ALARMES_MAX];
+static byte tetePos = 0;     // Prochain emplacement a ecrire
+static byte nombrePos = 0;   // Entrees valides (0..10)
+
+void journalPositifAjouter(int8_t fon, float valeur) {
+  EntreeJournal &e = positifs[tetePos];
+  e.heure = d.heure; e.minute = d.minute; e.seconde = d.seconde;
+  e.fon = fon;
+  e.sousSeuil = 0;
+  e.val10 = (int16_t)lround(valeur * 10.0f);
+  tetePos = (tetePos + 1) % JOURNAL_ALARMES_MAX;
+  if (nombrePos < JOURNAL_ALARMES_MAX) nombrePos++;
+}
+
+void journalPositifVider() { tetePos = 0; nombrePos = 0; }
+
+byte journalPositifNombre() { return nombrePos; }
+
+const EntreeJournal& journalPositifEntree(byte i) {
+  if (i >= nombrePos) i = nombrePos - 1;
+  byte index = (byte)((tetePos + JOURNAL_ALARMES_MAX - 1 - i) % JOURNAL_ALARMES_MAX);
+  return positifs[index];
+}

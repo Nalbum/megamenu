@@ -284,6 +284,13 @@ void loop() {
         ecranNoir = true;
         popupEtaitVisible = false;
       } else {
+        // v72s : clic long DEPUIS L'ACCUEIL (et lui seul) -> selecteur des
+        // pages plein ecran ; partout ailleurs (page fonction, menus,
+        // selecteurs) : retour ACCUEIL. L'etat est lu AVANT fermerEcrans()
+        // (page vaut PAGE_ACCUEIL en arriere-plan du navigateur).
+        bool depuisAccueil = (page == PAGE_ACCUEIL && !profondeur
+                              && !foncBrowse && !foncPicker
+                              && !pagePicker && !homePicker);
         fermerEcrans();
         // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
         // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
@@ -293,6 +300,8 @@ void loop() {
           finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
           alarmeAcquitee = true;
           page = PAGE_ALERTES;
+        } else if (depuisAccueil) {
+          ouvrirFoncPicker();
         } else {
           page = PAGE_ACCUEIL;
         }
@@ -577,6 +586,13 @@ void loop() {
   if (mPos & ~masquePosPrecedent) {
     bip(60, min(courant->volumeAlarme, 6), 1200);   // 1er bip du "bip-bip"
     tBipPos2 = millis() + 180;
+    // v72s : chaque depassement positif est HORODATE dans son journal dedie
+    // (10 max, on ecrase). Jamais dans le journal des alarmes rouges : il
+    // alimente le bandeau fin de la page ALERTES.
+    uint32_t nouveauxPos = mPos & ~masquePosPrecedent;
+    for (byte i = 0; i < NB_FONCTIONS; i++)
+      if (nouveauxPos & (1UL << i))
+        journalPositifAjouter((int8_t)i, valeurInstrument(i));
   }
   if (tBipPos2 && millis() >= tBipPos2) {
     tBipPos2 = 0;

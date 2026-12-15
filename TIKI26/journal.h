@@ -28,4 +28,12 @@ void journalAlarmesVider();                       // Remise a zero (menu Reset)
 byte journalAlarmesNombre();                      // Entrees stockees (0..10)
 const EntreeJournal& journalAlarmesEntree(byte i); // i = 0 -> la plus RECENTE
 
+// v72s : second tampon, DEPASSEMENTS POSITIFS (10 max, on ecrase la plus
+// ancienne). Les positifs ne vont JAMAIS dans le journal des alarmes
+// rouges : ils s'affichent dans le bandeau fin de la page ALERTES.
+void journalPositifAjouter(int8_t fon, float valeur);
+void journalPositifVider();                       // Remise a zero (menu Reset)
+byte journalPositifNombre();                      // Entrees stockees (0..10)
+const EntreeJournal& journalPositifEntree(byte i); // i = 0 -> la plus RECENTE
+
 #endif

@@ -21,6 +21,7 @@ void dessinerCorpsMenu();
 void dessinerBoutonPopupMemoire(byte k);
 void assurerLigneVisibleAlarmes();
 void dessinerLigneAlerte(byte code, int y);
+void dessinerLigneFoncPicker(byte i);   // v72s : redessin incremental du selecteur
 uint16_t hashLigneAlerte(byte code);
 byte alertesListe(byte* liste);
 void majCompteurPageAlertes();
@@ -201,6 +202,7 @@ const char TT_ALERTES[] PROGMEM = "ALERTES";
 const char TT_INFOS[]   PROGMEM = "INFOS A BORD";
 const char TT_JOURNAL[] PROGMEM = "JOURNAL DE BORD";
 const char TT_CHOIXP[]  PROGMEM = "CHOIX DES PAGES";
+const char TT_PAGEECRAN[] PROGMEM = "PAGE ECRAN";   // v72s : selecteur plein ecran
 // v70 : sous-menu CALCUL DE MAREE de la page INFOS A BORD
 const char TT_MAREE[]   PROGMEM = "MAREE";
 const char P_MAREE[]    PROGMEM = "Calcul de maree";
@@ -764,7 +766,7 @@ void actionClic() {
     if (confirmSelection == 1) {
       if (confirmation == CONF_RESET1) resetCustom(0);
       if (confirmation == CONF_RESET2) resetCustom(1);
-      if (confirmation == CONF_RESET_J) journalAlarmesVider();
+      if (confirmation == CONF_RESET_J) { journalAlarmesVider(); journalPositifVider(); }
       if (confirmation == CONF_VEILLE_OFF) { masterVeille = 0; sauverGlobaux(); }
       if (confirmation == CONF_ALARME_OFF) {
         if (modeActuel == 0) {
@@ -1176,8 +1178,15 @@ void actionTourner(int crans) {
       byte ancienne = foncPickerSel;
       foncPickerSel = ((foncPickerSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
       if (ancienne != foncPickerSel) {
+        byte ancienneFenetre = foncPickerFenetre;
         ajusterFenetreFoncPicker();
-        dessinerFoncPicker();
+        if (foncPickerFenetre != ancienneFenetre) {
+          dessinerFoncPicker();              // fenetre deplacee : pleine page
+        } else {
+          // v72s : seulement les 2 lignes changees — plus de scintillement
+          dessinerLigneFoncPicker(ancienne);
+          dessinerLigneFoncPicker(foncPickerSel);
+        }
       }
     }
     return;
@@ -2398,26 +2407,35 @@ void dessinerZoneJournalAlertes() {
   }
 }
 
-// v72r : bandeau TRES FIN des alarmes POSITIVES declenchees, entre les
-// alertes en cours et le journal (page ALERTES). Ce ne sont PAS des
-// alarmes : texte BLEU qui defile horizontalement (noms + valeurs).
+// v72s : bandeau TRES FIN des depassements POSITIFS HORODATES (page ALERTES,
+// entre les alertes en cours et le journal). Ce ne sont PAS des alarmes :
+// texte BLEU qui defile horizontalement. Historique dedie de 10 entrees
+// (journal.h) : au-dela, la plus ancienne est ecrasee, comme le journal des
+// alarmes rouges.
 void majBandeauPositifAlertes() {
   static bool etaitVisible = false;
-  uint32_t pos = causePositif();
-  if (!pos) {
+  byte nb = journalPositifNombre();
+  if (!nb) {
     if (etaitVisible) { tft.fillRect(0, 150, 240, 10, C_NUIT); etaitVisible = false; }
     return;
   }
   etaitVisible = true;
-  char txt[190];
+  char txt[260];
   int n = snprintf(txt, sizeof(txt), "POSITIF : ");
-  for (byte i = 0; i < NB_FONCTIONS && n < (int)sizeof(txt) - 26; i++) {
-    if (!(pos & (1UL << i))) continue;
+  for (byte i = 0; i < nb && n < (int)sizeof(txt) - 32; i++) {
+    const EntreeJournal& e = journalPositifEntree(i);
     char nom[12], un[6], v[10];
-    lireNomInstrument(i, nom, sizeof(nom));
-    lireUniteInstrument(i, un, sizeof(un));
-    dtostrf(valeurInstrument(i), 1, decimalesInstrument(i), v);
-    n += snprintf(txt + n, (size_t)(sizeof(txt) - n), "%s %s%s   ", nom, v, un);
+    bool ok = (e.fon >= 0 && e.fon < (int)NB_FONCTIONS);
+    if (ok) {
+      lireNomInstrument((byte)e.fon, nom, sizeof(nom));
+      lireUniteInstrument((byte)e.fon, un, sizeof(un));
+      dtostrf(e.val10 / 10.0f, 1, decimalesInstrument((byte)e.fon), v);
+    } else {
+      snprintf(nom, sizeof(nom), "?"); un[0] = 0;
+      dtostrf(e.val10 / 10.0f, 1, 1, v);
+    }
+    n += snprintf(txt + n, (size_t)(sizeof(txt) - n), "%u:%02u %s %s%s   ",
+                  (unsigned)e.heure, (unsigned)e.minute, nom, v, un);
   }
   tft.fillRect(0, 150, 240, 10, C_NUIT);
   dessinerTexteDefilant(6, 151, 228, txt, C_BLEU, C_NUIT);
@@ -3378,54 +3396,65 @@ void dessinerPageFonction(bool complet) {
   char us[8];
   lireUniteInstrument(ins, us, sizeof(us));
   float v = valeurInstrument(ins);
-  // --- L1 : seuil a droite de l'entete de carte (comme les cartes accueil) ---
+  // --- L1 : NOM de la fonction (grand) + seuil a droite -------------
+  // v72s : le nom manquait ; il est quasiment aussi grand que la valeur et
+  // suit la couleur de la fonction (rouge alerte, bleu positif, blanc).
   if (complet) {
+    char nom[12];
+    lireNomInstrument(ins, nom, sizeof(nom));
+    tft.setTextSize(2);
+    tft.setTextColor(alerte ? C_ROUGE : (pos ? C_BLEU : C_BLANC), C_PANNEAU);
+    tft.setCursor(14, 44);
+    int lon = (int)strlen(nom);
+    for (int c = 0; c < lon && c < 10; c++) tft.print(nom[c]);
     char ss[10];
     dtostrf(courant->seuilAlarme[ins] / 10.0f, 1, decimalesInstrument(ins), ss);
     bool sous = (courant->seuilBasMasque & (1UL << ins)) != 0;
     tft.setTextSize(1);
     tft.setTextColor(C_ORANGE, C_PANNEAU);
-    tft.setCursor(120, 47);
+    tft.setCursor(146, 49);
     tft.print(F("SEUIL "));
-    tft.print(sous ? F("< ") : F("> "));
-    tft.print(ss); tft.print(' '); tft.print(us);
+    tft.print(sous ? F("<") : F(">"));
+    tft.print(ss); tft.print(us);
   }
-  // --- L2 : grande valeur + unite ---
-  tft.fillRect(14, 56, 212, 44, C_PANNEAU);
+  // --- L2 : grande valeur + unite, sur FOND NOIR (v72s : contraste maximal,
+  // comme les petits ecriteaux des moyennes) ---
+  tft.fillRect(14, 64, 212, 44, C_NUIT);
   char vs[12];
   dtostrf(v, 1, decimalesInstrument(ins), vs);
   tft.setTextSize(4);
   // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
-  tft.setTextColor(alerte ? C_ROUGE : (pos ? C_BLEU : C_BLANC), C_PANNEAU);
-  tft.setCursor(16, 60);
+  tft.setTextColor(alerte ? C_ROUGE : (pos ? C_BLEU : C_BLANC), C_NUIT);
+  tft.setCursor(16, 66);
   tft.print(vs);
   tft.setTextSize(2);
-  tft.setTextColor(C_GRIS, C_PANNEAU);
-  tft.setCursor(16, 90);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(tft.getCursorX() + 4, 82);
   tft.print(us);
-  // --- L3 : barre de progression + MIN / MAX dessous ---
-  dessinerBarreFonction(ins, 16, 108, 208, 8);
+  // --- L3 : barre de progression + MIN / MAX, sur FOND NOIR (v72s) ---
+  tft.fillRect(14, 112, 212, 12, C_NUIT);
+  dessinerBarreFonction(ins, 16, 114, 208, 8);
   char mm[40];
   construireMinMaxTxt(ins, mm, sizeof(mm));
-  tft.fillRect(14, 120, 212, 10, C_PANNEAU);
+  tft.fillRect(14, 126, 212, 10, C_NUIT);
   tft.setTextSize(1);
-  tft.setTextColor(C_GRIS, C_PANNEAU);
-  tft.setCursor(16, 122);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(16, 128);
   tft.print(mm);
   if (!complet) return;
   // --- L4 : moyennes 1min / 30min / 3h (3 boites espacees) ---
   static const char* LB[3] = {"1MIN", "30MIN", "3H"};
   for (byte f = 0; f < 3; f++) {
     int x = 14 + f * 72;
-    tft.fillRoundRect(x, 134, 68, 32, 4, C_NUIT);
-    tft.drawRoundRect(x, 134, 68, 32, 4, C_LIGNE);
+    tft.fillRoundRect(x, 140, 68, 32, 4, C_NUIT);
+    tft.drawRoundRect(x, 140, 68, 32, 4, C_LIGNE);
     tft.setTextSize(1);
     tft.setTextColor(C_MENTHE, C_NUIT);
-    tft.setCursor(x + 6, 138);
+    tft.setCursor(x + 6, 144);
     tft.print(LB[f]);
     tft.setTextSize(2);
     tft.setTextColor(C_BLANC, C_NUIT);
-    tft.setCursor(x + 6, 150);
+    tft.setCursor(x + 6, 156);
     if (moyenneDispo(ins, f)) {
       char ms[10];
       dtostrf(lireMoyenne(ins, f), 1, decimalesInstrument(ins), ms);
@@ -3434,15 +3463,15 @@ void dessinerPageFonction(bool complet) {
       tft.print(F("---"));
     }
   }
-  // --- L5 : etat de l'alarme et du seuil positif ---
-  tft.fillRect(14, 172, 212, 26, C_PANNEAU);
+  // --- L5 : etat de l'alarme et du seuil positif, sur FOND NOIR (v72s) ---
+  tft.fillRect(14, 176, 212, 24, C_NUIT);
   tft.setTextSize(1);
-  tft.setTextColor(surveille ? C_VERT_FIXE : C_ROSE, C_PANNEAU);
-  tft.setCursor(16, 174);
+  tft.setTextColor(surveille ? C_VERT_FIXE : C_ROSE, C_NUIT);
+  tft.setCursor(16, 178);
   tft.print(F("ALARME "));
   tft.print(surveille ? F("ACTIVEE") : F("DESACTIVEE"));
-  tft.setTextColor(posActif ? C_BLEU : C_GRIS, C_PANNEAU);
-  tft.setCursor(16, 188);
+  tft.setTextColor(posActif ? C_BLEU : C_GRIS, C_NUIT);
+  tft.setCursor(16, 190);
   tft.print(F("POSITIF "));
   if (posActif) {
     tft.print(F("OUI ("));
@@ -3451,15 +3480,12 @@ void dessinerPageFonction(bool complet) {
   } else {
     tft.print(F("NON"));
   }
-  // --- Pied : indicateur de page + rappel des gestes ---
+  // --- Pied : indicateur de page uniquement (v72s : indications de clic
+  // supprimees, inutiles) ---
   tft.setTextSize(2);
   tft.setTextColor(C_BLANC, C_PANNEAU);
   tft.setCursor(182, 202);
   tft.print(foncBrowseSel + 1); tft.print('/'); tft.print(foncNbPages);
-  tft.setTextSize(1);
-  tft.setTextColor(C_GRIS, C_PANNEAU);
-  tft.setCursor(16, 206);
-  tft.print(F("CLIC ACCUEIL  2xCLIC PAGES FONCTION"));
 }
 
 // --- Selecteur de pages DEDIE au navigateur (restaure v72m) ------------
@@ -3502,12 +3528,9 @@ void dessinerFoncPicker() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
-  tft.fillRect(0, 0, 240, 28, C_PANNEAU);
-  tft.setTextSize(2);
-  tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(22, 6);
-  tft.print(F("PAGES FONCTION"));
-  dessinerBadgeMemoire();
+  // v72s : bandeau standard des autres menus (logo + heure + titre PETIT),
+  // plus de gros texte ni de numero a gauche.
+  dessinerBandeau(TT_PAGEECRAN, dessinerIconePage, C_BLANC);
   byte premier = foncPickerFenetre;
   for (byte i = premier; i < foncNbPages && i < premier + 8; i++)
     dessinerLigneFoncPicker(i);
