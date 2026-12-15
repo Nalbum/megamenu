@@ -260,7 +260,6 @@ void loop() {
       if (courant->sonClic && !causeAlarme())
         bip(btn ? 30 : 15, courant->volumeClic, 2000);
     }
-    if (cr) dessinerPopupSiVisible();
   }
 
   if (veilleDemandee) {

@@ -24,6 +24,7 @@ void dessinerSyntheseAlarmes();
 void dessinerFicheAlarme();
 void dessinerMenuFond();
 void dessinerCorpsMenu();
+void dessinerBoutonPopupMemoire(byte k);
 void assurerLigneVisibleAlarmes();
 void dessinerLigneAlerte(byte code, int y);
 uint16_t hashLigneAlerte(byte code);
@@ -699,7 +700,11 @@ void actionTourner(int crans) {
   if (popupMemoire) {
     byte ancienne = popupMemoireSelection;
     popupMemoireSelection = constrain(popupMemoireSelection + crans, 0, 1);
-    if (ancienne != popupMemoireSelection) dessinerPopupMemoire();
+    if (ancienne != popupMemoireSelection) {   // 2 boutons seulement
+      appliquerPaletteActive();
+      dessinerBoutonPopupMemoire(ancienne);
+      dessinerBoutonPopupMemoire(popupMemoireSelection);
+    }
     return;
   }
 
@@ -748,7 +753,19 @@ void actionTourner(int crans) {
       byte ancienne = alarmeInstrumentSelection;
       if (delaiEnEdition) { delaiEnEdition = false; }
       alarmeInstrumentSelection = (alarmeInstrumentSelection + crans + NB_LIGNES_ALARMES) % NB_LIGNES_ALARMES;
-      if (ancienne != alarmeInstrumentSelection) dessinerListeAlarmes();
+      if (ancienne == alarmeInstrumentSelection) return;
+      // Unification avec les menus : 2 lignes seulement ; redessin complet
+      // UNIQUEMENT si la fenetre defile (la selection sort de l'ecran).
+      byte ancienneFenetre = premiereLigneAlarmes;
+      assurerLigneVisibleAlarmes();
+      if (premiereLigneAlarmes != ancienneFenetre) {
+        dessinerListeAlarmes();
+      } else {
+        int yA = yLigneAlarme(ancienne);
+        if (yA >= 0) dessinerLigneListeAlarme(ancienne, yA);
+        int yN = yLigneAlarme(alarmeInstrumentSelection);
+        if (yN >= 0) dessinerLigneListeAlarme(alarmeInstrumentSelection, yN);
+      }
     }
     return;
   }
@@ -1034,6 +1051,18 @@ void dessinerPopUpAlarme() {
   tft.print(F("CLIC: ALERTES | LONG: SON"));
 }
 
+void dessinerBoutonPopupMemoire(byte k) {   // Un seul bouton MEM (rotation)
+  if (k > 1) return;
+  bool sel = (k == popupMemoireSelection);
+  int x = 34 + k * 96;
+  uint16_t bg = sel ? C_SELECT : C_LIGNE;
+  tft.fillRoundRect(x, 116, 86, 32, 6, bg);
+  tft.setTextSize(2);
+  tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
+  tft.setCursor(x + (k == 0 ? 16 : 13), 125);
+  tft.print(k == 0 ? F("MEM 1") : F("MEM 2"));
+}
+
 void dessinerPopupMemoire() {
   const uint16_t fond = C_PANNEAU;
   tft.fillRoundRect(20, 72, 200, 96, 8, fond);
@@ -1045,16 +1074,8 @@ void dessinerPopupMemoire() {
   tft.setTextColor(C_ROSE, fond);
   tft.setCursor(38, 97);
   tft.print(F("BASIC EST VERROUILLE"));
-  for (byte k = 0; k < 2; k++) {
-    bool sel = (k == popupMemoireSelection);
-    int x = 34 + k * 96;
-    uint16_t bg = sel ? C_SELECT : C_LIGNE;
-    tft.fillRoundRect(x, 116, 86, 32, 6, bg);
-    tft.setTextSize(2);
-    tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
-    tft.setCursor(x + (k == 0 ? 16 : 13), 125);
-    tft.print(k == 0 ? F("MEM 1") : F("MEM 2"));
-  }
+  dessinerBoutonPopupMemoire(0);
+  dessinerBoutonPopupMemoire(1);
   tft.setTextSize(1);
   tft.setTextColor(C_GRIS, fond);
   tft.setCursor(38, 157);
