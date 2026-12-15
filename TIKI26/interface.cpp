@@ -944,6 +944,7 @@ void actionClic() {
       if (alarmeChampSelection == 0) {
         courant->alarmesMasque ^= (1UL << iFiche);
         marquerDirty();
+        alarmeInstrumentSelection = ligneDeFonctionAlarme(iFiche);   // v72q : ligne reclassee
         dessinerChampAlarme(0);
       } else if (alarmeChampSelection == 1) {
         courant->seuilBasMasque ^= (1UL << iFiche);
@@ -955,6 +956,7 @@ void actionClic() {
       } else if (alarmeChampSelection == 3) {               // v72h : bascule POSITIF
         courant->seuilPosMasque ^= (1UL << iFiche);
         marquerDirty();
+        alarmeInstrumentSelection = ligneDeFonctionAlarme(iFiche);   // v72q : ligne reclassee
         dessinerChampAlarme(3);
       } else {
         editionAlarme = false;
@@ -1954,10 +1956,8 @@ void majValeurCarte(byte slot, bool force) {
   if (ins < 0) return;
   float v = valeurInstrument((byte)ins);
   int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
-  // v72p : l'empreinte suit aussi POSITIF (bleu des la configuration)
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
-  scaled = scaled * 8 + (enAlerte((byte)ins) ? 4 : 0)
-         + (seuilPosAtteint((byte)ins) ? 2 : 0) + (posActif ? 1 : 0);
+  // v72q : l'empreinte suit l'etat du seuil positif (couleur bleue)
+  scaled = scaled * 4 + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
   char moy[20];
   construireMoyennesTxt((byte)ins, moy, sizeof(moy));
   uint16_t h = 0;
@@ -1970,10 +1970,9 @@ void majValeurCarte(byte slot, bool force) {
     dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
     lireUniteLongInstrument((byte)ins, ul, sizeof(ul));
     tft.setTextSize(3);
-    // v72p : valeur en BLEU des que la surveillance positive est configuree
-    // (plus besoin d'attendre le depassement), rouge si alerte.
+    // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
     tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
-                     : (posActif ? C_BLEU : C_BLANC), C_PANNEAU);
+                     : (seuilPosAtteint((byte)ins) ? C_BLEU : C_BLANC), C_PANNEAU);
     tft.setCursor(x + 8, y + 19);
     tft.print(nb);
     tft.setTextSize(1);
@@ -2106,15 +2105,12 @@ void dessinerCelluleSecondaire(byte i) {
   lireUniteInstrument((byte)ins, un, sizeof(un));
   dessinerTexteDefilant(x + 4, 186, 52, nom, C_GRIS, C_PANNEAU);
   float v = valeurInstrument((byte)ins);
-  // v72p : empreinte identique a majValeursCellulesSecondaires (valeur + etats,
-  // POSITIF inclu : bleu des la configuration)
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
-  celluleValAffichee[i] = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f)) * 8
-                        + (enAlerte((byte)ins) ? 4 : 0)
-                        + (seuilPosAtteint((byte)ins) ? 2 : 0) + (posActif ? 1 : 0);
+  // v72q : empreinte identique a majValeursCellulesSecondaires (valeur + etats)
+  celluleValAffichee[i] = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f)) * 4
+                        + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
   dtostrf(v, 1, decimalesInstrument((byte)ins), nb);
   tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
-                   : (posActif ? C_BLEU : C_TURQ), C_PANNEAU);
+                   : (seuilPosAtteint((byte)ins) ? C_BLEU : C_BLANC), C_PANNEAU);
   tft.setCursor(x + 4, 200);
   tft.print(nb); tft.print(un);
 }
@@ -2137,10 +2133,8 @@ void majValeursCellulesSecondaires() {
     if (ins != celluleInsAffichee[i]) continue;
     float v = valeurInstrument((byte)ins);
     int scaled = (int)lround(v * (decimalesInstrument((byte)ins) ? 10.0f : 1.0f));
-    // v72p : l'empreinte suit aussi POSITIF (bleu des la configuration)
-    bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
-    int empreinte = scaled * 8 + (enAlerte((byte)ins) ? 4 : 0)
-                  + (seuilPosAtteint((byte)ins) ? 2 : 0) + (posActif ? 1 : 0);
+    // v72q : l'empreinte suit l'etat du seuil positif (couleur bleue)
+    int empreinte = scaled * 4 + (enAlerte((byte)ins) ? 1 : 0) + (seuilPosAtteint((byte)ins) ? 2 : 0);
     if (empreinte == celluleValAffichee[i]) continue;
     int x = i * 60;
     tft.fillRect(x + 3, 198, 54, 11, C_PANNEAU);
@@ -2149,7 +2143,7 @@ void majValeursCellulesSecondaires() {
     lireUniteInstrument((byte)ins, un, sizeof(un));
     tft.setTextSize(1);
     tft.setTextColor(enAlerte((byte)ins) ? C_ROUGE
-                     : (posActif ? C_BLEU : C_TURQ), C_PANNEAU);
+                     : (seuilPosAtteint((byte)ins) ? C_BLEU : C_BLANC), C_PANNEAU);
     tft.setCursor(x + 4, 200);
     tft.print(nb); tft.print(un);
     celluleValAffichee[i] = empreinte;
@@ -2611,14 +2605,35 @@ void dessinerSyntheseAlarmes() {
 // DUREE COUPURE, RETOUR). Une ligne -> son instrument reel via ces helpers.
 byte nbLignesAlarmes() { return 4 + compterBits32(courant->masqueFonctions); }
 
+// v72q : tri de la liste — 1) fonctions SUIVIES negatives (les vraies
+// alarmes, pastille rouge), 2) suivies POSITIVES (pastille bleue),
+// 3) non suivies (pastille grise) ; ordre stable dans chaque groupe.
+byte groupeAlarmeFonction(byte i) {
+  if (!(courant->alarmesMasque & (1UL << i))) return 2;   // Non suivie
+  return (courant->seuilPosMasque & (1UL << i)) ? 1 : 0;  // Positive / negative
+}
+
+byte fonctionAlarmeTri(byte k) {
+  byte total = compterBits32(courant->masqueFonctions);
+  for (byte g = 0; g < 3; g++) {
+    for (byte j = 0; j < total; j++) {
+      byte i = fonctionVisible(j);
+      if (groupeAlarmeFonction(i) != g) continue;
+      if (k == 0) return i;
+      k--;
+    }
+  }
+  return 255;
+}
+
 byte fonctionDeLigneAlarme(byte ligne) {
   if (ligne == 0 || ligne >= nbLignesAlarmes() - 2) return 255;
-  return fonctionVisible(ligne - 1);
+  return fonctionAlarmeTri(ligne - 1);
 }
 
 byte ligneDeFonctionAlarme(byte fon) {
   for (byte k = 0; k < compterBits32(courant->masqueFonctions); k++)
-    if (fonctionVisible(k) == fon) return k + 1;
+    if (fonctionAlarmeTri(k) == fon) return k + 1;
   return 255;
 }
 
@@ -2722,15 +2737,20 @@ void dessinerLigneListeAlarme(byte ligne, int y) {
     byte i = fonctionDeLigneAlarme(ligne);
     bool en = (courant->alarmesMasque & (1UL << i)) != 0;
     bool decl = enAlerte(i);
+    bool posAt = seuilPosAtteint(i);
     uint16_t bg = sel ? C_SELECT : C_PANNEAU;
     tft.fillRoundRect(4, y, 232, HAUT_LIGNE - 2, 4, bg);
-    tft.fillRect(10, y + 8, 8, 8, en ? C_VERT_FIXE : C_GRIS);
+    // v72q : pastille d'etat — ROUGE = suivie (negatif), BLEU = suivie
+    // positive, GRIS = non suivie (positive ou non).
+    tft.fillRect(10, y + 8, 8, 8, en ? ((courant->seuilPosMasque & (1UL << i)) ? C_BLEU : C_ROUGE) : C_GRIS);
     tft.drawRect(10, y + 8, 8, 8, C_LIGNE);
     char nom[12], un[6];
     lireNomInstrument(i, nom, sizeof(nom));
     lireUniteInstrument(i, un, sizeof(un));
     tft.setTextSize(2);
-    tft.setTextColor(sel ? C_SEL_TXT : (decl ? C_ROUGE : C_BLANC), bg);
+    // v72q : nom rouge si seuil depasse, bleu si seuil positif depasse,
+    // sinon blanc — sur toutes les pages.
+    tft.setTextColor(sel ? C_SEL_TXT : (decl ? C_ROUGE : (posAt ? C_BLEU : C_BLANC)), bg);
     tft.setCursor(26, y + 5);
     int maxC = (140 - 26) / 12;
     int lon = (int)strlen(nom);
@@ -2739,7 +2759,7 @@ void dessinerLigneListeAlarme(byte ligne, int y) {
     dtostrf(valeurInstrument(i), 1, decimalesInstrument(i), v);
     tft.setTextSize(1);
     tft.setCursor(148, y + 9);
-    tft.setTextColor(sel ? C_SEL_TXT : (!en ? C_GRIS : (decl ? C_ROUGE : C_JAUNE)), bg);
+    tft.setTextColor(sel ? C_SEL_TXT : (!en ? C_GRIS : (decl ? C_ROUGE : (posAt ? C_BLEU : C_BLANC))), bg);
     tft.print(v);
     tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);
     tft.print(un);
@@ -2782,9 +2802,11 @@ void majListeAlarmes() {
   static int anciennesValeurs[NB_FONCTIONS];
   static uint8_t anciensEtats[NB_FONCTIONS];
   for (byte k = 0; k < compterBits32(courant->masqueFonctions); k++) {
-    byte i = fonctionVisible(k);          // Index reel de la fonction
+    byte i = fonctionAlarmeTri(k);        // Index reel (liste triee, v72q)
     int v10 = (int)lround(valeurInstrument(i) * 10.0f);
-    uint8_t etat = ((courant->alarmesMasque >> i) & 1) | (enAlerte(i) ? 2 : 0);
+    // v72q : l'empreinte suit aussi le seuil positif (nom/valeur en bleu)
+    uint8_t etat = ((courant->alarmesMasque >> i) & 1) | (enAlerte(i) ? 2 : 0)
+                 | (seuilPosAtteint(i) ? 4 : 0);
     if (v10 == anciennesValeurs[i] && etat == anciensEtats[i]) continue;
     anciennesValeurs[i] = v10;
     anciensEtats[i] = etat;
@@ -2811,7 +2833,9 @@ void dessinerFicheAlarme() {
   tft.setCursor(14, 72);
   tft.print(F("DONNEE SURVEILLEE"));
   tft.setTextSize(2);
-  tft.setTextColor(enAlerte(i) ? C_ROUGE : C_BLANC, C_PANNEAU);
+  // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
+  tft.setTextColor(enAlerte(i) ? C_ROUGE
+                   : (seuilPosAtteint(i) ? C_BLEU : C_BLANC), C_PANNEAU);
   tft.setCursor(14, 84);
   tft.print(v); tft.print(' '); tft.print(un);
   tft.setTextSize(1);
@@ -2890,7 +2914,9 @@ void dessinerValeurFicheAlarme() {
   lireUniteInstrument(i, un, sizeof(un));
   tft.fillRect(12, 82, 210, 22, C_PANNEAU);
   tft.setTextSize(2);
-  tft.setTextColor(enAlerte(i) ? C_ROUGE : C_BLANC, C_PANNEAU);
+  // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
+  tft.setTextColor(enAlerte(i) ? C_ROUGE
+                   : (seuilPosAtteint(i) ? C_BLEU : C_BLANC), C_PANNEAU);
   tft.setCursor(14, 84);
   tft.print(v); tft.print(' '); tft.print(un);
 }
@@ -3298,6 +3324,7 @@ void dessinerPageFonction(bool complet) {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
   bool alerte = enAlerte(ins);
+  bool pos = seuilPosAtteint(ins);
   bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
   bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
   if (complet) {
@@ -3329,8 +3356,8 @@ void dessinerPageFonction(bool complet) {
   char vs[12];
   dtostrf(v, 1, decimalesInstrument(ins), vs);
   tft.setTextSize(4);
-  // v72p : BLEU des que POSITIF est configure (plus seulement au depassement)
-  tft.setTextColor(alerte ? C_ROUGE : (posActif ? C_BLEU : C_TURQ), C_PANNEAU);
+  // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
+  tft.setTextColor(alerte ? C_ROUGE : (pos ? C_BLEU : C_BLANC), C_PANNEAU);
   tft.setCursor(16, 60);
   tft.print(vs);
   tft.setTextSize(2);
@@ -3425,10 +3452,9 @@ void dessinerLigneFoncPicker(byte i) {
   float v = valeurInstrument(ins);
   char vs[10];
   dtostrf(v, 0, decimalesInstrument(ins), vs);
-  // v72p : BLEU des que POSITIF est configure (plus seulement au depassement)
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  // v72q : rouge si seuil depasse, bleu si seuil positif depasse, sinon blanc
   tft.setTextColor(enAlerte(ins) ? C_ROUGE
-                   : (posActif ? C_BLEU : C_TURQ), bg);
+                   : (seuilPosAtteint(ins) ? C_BLEU : C_BLANC), bg);
   tft.setCursor(168, y + 7);
   tft.print(vs);
 }
