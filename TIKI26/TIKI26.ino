@@ -1,5 +1,5 @@
 // ============================================================================
-//  TIKI 26 - TABLEAU DE BORD - VERSION 59c (4 blocs)
+//  TIKI 26 - TABLEAU DE BORD - VERSION 61 (4 blocs)
 //
 //  BLOCS : TIKI26.ino  = materiel physique + orchestration (CE fichier)
 //          interface.* = menus + navigation + tout l'affichage
@@ -123,8 +123,13 @@ int lireCrans() {
   return c;
 }
 
-int lireBouton() {   // 0=rien  1=clic court  2=mi-long (au relachement, 1,5 s)
-                     // 3=appui 3 s SANS relachement (agit pendant l'appui)
+int lireBouton() {   // 0=rien  1=clic court  2=mi-long (au relachement)
+                     // 3=appui tres long SANS relachement (agit pendant l'appui)
+  // v61 : les 2 seuils sont REGLABLES (Reglages -> Bouton), stockes dans le
+  // profil en x100 ms (15 = 1,5 s ; 30 = 3 s).
+  unsigned long seuilMiLong = (unsigned long)constrain(courant->miLong, 5, 50) * 100UL;
+  unsigned long seuilTresLong = (unsigned long)constrain(courant->tresLong, 10, 90) * 100UL;
+  if (seuilTresLong <= seuilMiLong) seuilTresLong = seuilMiLong + 500UL;
   static bool brut = HIGH, stable = HIGH, tresFait = false;
   static unsigned long tCh = 0, tApp = 0;
   bool lu = digitalRead(ENC_SW);
@@ -133,12 +138,12 @@ int lireBouton() {   // 0=rien  1=clic court  2=mi-long (au relachement, 1,5 s)
     stable = brut;
     if (stable == LOW) { tApp = millis(); tresFait = false; }  // Debut d'appui
     else if (!tresFait) {
-      // Relachement : mi-long si l'appui a depasse 1,5 s, sinon clic court
-      return (millis() - tApp > 1500) ? 2 : 1;
+      // Relachement : mi-long si l'appui a depasse le seuil regle, sinon clic
+      return (millis() - tApp > seuilMiLong) ? 2 : 1;
     }
-    // tresFait : le geste "3 s" a deja agi, le relachement ne fait plus rien
+    // tresFait : le geste "tres long" a deja agi, le relachement ne fait plus rien
   }
-  if (stable == LOW && !tresFait && millis() - tApp > 3000) {
+  if (stable == LOW && !tresFait && millis() - tApp > seuilTresLong) {
     tresFait = true;
     return 3;                       // Tres long : declenche SANS relachement
   }
@@ -174,6 +179,8 @@ void gererBip() {
 // ============================================================================
 void setup() {
   Wire.begin();
+  pinMode(13, OUTPUT);            // LED integree de la carte : eteinte
+  digitalWrite(13, LOW);          // (demande utilisateur : aucune utilite ici)
   pinMode(CALE_BAB, INPUT_PULLUP);
   pinMode(CALE_TRI, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
@@ -251,8 +258,9 @@ void loop() {
     } else if (ecranNoir) {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
-    } else if (btn == 2) {                          // MI-LONG relache (1,5 s)
-      bip(60, max(courant->volumeClic, 2), 1500);   // Bip de confirmation
+    } else if (btn == 2) {                          // MI-LONG relache
+      // Bip de confirmation, proportionnel a la duree de clic reglee
+      bip(max(courant->clicMs * 3, 30), max(courant->volumeClic, 2), 1500);
       bool surAlertes = (!profondeur && page == PAGE_ALERTES);
       if (popupAlarmeVisible() && !surAlertes) {
         basculerSilenceAlarme();                    // Popup : couper/remettre le son
@@ -272,8 +280,9 @@ void loop() {
     } else {
       if (btn == 1) actionClic();
       else if (cr) actionTourner(cr);
+      // v61 : clic bref et REGLABLE (duree en ms dans le profil)
       if (courant->sonClic && !causeAlarme())
-        bip(btn ? 30 : 15, courant->volumeClic, 2000);
+        bip(courant->clicMs, courant->volumeClic, 2000);
     }
   }
 
@@ -379,7 +388,11 @@ void loop() {
       if (defileActif && !alerteNonAffichee()
           && millis() - tGrappe > MS_PERIODE_GRAPPE[periodeGrappe]) {
         tGrappe = millis();
-        indexGrappe = (indexGrappe + 1) % 3;
+        // v61 : le nombre de grappes suit le nombre de fonctions actives
+        byte nbActives = compterBits32(courant->masqueFonctions);
+        byte nbGrappe = (nbActives + 3) / 4;
+        if (nbGrappe < 1) nbGrappe = 1;
+        indexGrappe = (byte)((indexGrappe + 1) % nbGrappe);
       }
       majAccueil();
     } else if (profondeur) {

@@ -84,7 +84,8 @@ extern const char* const NOM_PERIODES_GRAPPE[] PROGMEM;
 extern const char* const NOMS_PAGES[] PROGMEM;
 extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
                  TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
-                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[], TT_FONCT[];
+                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[], TT_FONCT[],
+                 TT_BOUTON[];
 extern const Menu* const PAGES[];
 extern const int NB_PAGES;
 
@@ -98,8 +99,10 @@ const Item* itemMenu(const Menu* m, byte i); // Ligne i (mInstr = ligne filtree)
 byte fonctionVisible(byte k);         // Index reel du k-ieme instrument actif
 
 // ---- ETAT DE NAVIGATION ------------------------------------------------------
-enum { PAGE_ALARMES = 0, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR, PAGE_INFOS,
-       PAGE_JOURNAL, PAGE_REGLAGES, PAGE_ALERTES };   // PAGE_ALERTES : 8e page
+// Ordre des pages (v61) : ALERTES juste derriere ALARMES -> depuis l'ACCUEIL,
+// une rotation a gauche tombe directement sur la page ALERTES.
+enum { PAGE_ALARMES = 0, PAGE_ALERTES, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR,
+       PAGE_INFOS, PAGE_JOURNAL, PAGE_REGLAGES };
 
 enum ConfirmType { CONF_NONE, CONF_RESET1, CONF_RESET2, CONF_VEILLE_OFF, CONF_ALARME_OFF, CONF_ALARME_ON };
 extern ConfirmType confirmation;
@@ -122,6 +125,7 @@ extern bool popupMemoire;
 extern byte popupMemoireSelection;
 extern bool pagePicker, homePicker;
 extern byte pagePickerSelection, pickerSelection;
+extern byte homePickerFenetre;            // Fenetre du picker accueil (36 lignes)
 extern bool groupeVert;
 extern byte indexGrappe;
 extern unsigned long tGrappe;

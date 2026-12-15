@@ -3,23 +3,28 @@
 //  Tout ce qui est GRAVE : profils, zones EEPROM, journal, instantanes.
 //  REGLE D'OR : seul ce bloc touche a l'EEPROM. Personne d'autre.
 //
-//  Plan EEPROM (version 30, v60 : 32 fonctions, zones recompactees) :
+//  Plan EEPROM (version 31, v61) :
 //    0        : numero de version
 //    1..5     : mode actif + 3 fusibles (copies aussi dans GLOBAUX)
-//    6..336   : les 3 grilles (Basic, MEM 1, MEM 2) - 110 octets chacune
-//    336..    : zone AUX (masques accueil + entete journal, fin ~2650)
-//    2660     : zone GLOBAUX (sig 0xDB+0xDC) : fusibles, feux, mode, horloge,
-//               masqueFonctions (les fonctions vues dans les menus)
-//    2700     : zone ROT (sig 0xD8) : masques secondaires + defilement
-//    2740..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
+//    6..377   : les 3 grilles (Basic, MEM 1, MEM 2) - 124 octets chacune.
+//               NOUVEAU v31 : la Liste de fonctions et les durees du bouton
+//               vivent DANS le profil (Basic = usine verrouillee, MEM 1/2
+//               modifiables). Masques d'accueil elargis a 32 bits.
+//    378..    : zone AUX (masques accueil 32 bits + entete journal, fin 2954)
+//    2960     : zone GLOBAUX (sig 0xDB) : fusibles, feux, mode, horloge
+//    2980     : zone ROT (sig 0xD8) : masques secondaires + defilement
+//    3000..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
 //    4094-95  : theme actif (sig 0x72 + numero)
+//  NOTE v31 : le journal de v60 debordait sur GLOBAUX/ROT/MOY (records de
+//  40 o x 64 a partir de 364 -> jusqu'a 2924). Toutes les zones sont
+//  recalees ici pour ne plus jamais se chevaucher.
 // ============================================================================
 #ifndef TIKI_MEMOIRE_H
 #define TIKI_MEMOIRE_H
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 30;
+const byte EEPROM_VERSION = 31;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -56,7 +61,13 @@ struct Params {
   uint32_t alarmesMasque;        // bit i = 1 -> fonction i surveillee
   uint32_t seuilBasMasque;       // bit i = 1 -> alarme si valeur SOUS le seuil
   int8_t delaiSilence;   // Duree du standby du son 0=1min 1=2min 2=5min
+  // --- Nouveaux champs v31 (apposes EN FIN : migration v30 par simple copie) ---
+  uint32_t masqueFonctions; // Fonctions actives (menus, alarmes, accueil)
+  int8_t clicMs;         // Duree du clic sonore en millisecondes (1..60)
+  int8_t miLong;         // Seuil d'appui mi-long, en x100 ms (5..50 -> 0,5..5 s)
+  int8_t tresLong;       // Seuil d'appui tres long = accueil, x100 ms (10..90)
 };
+static_assert(sizeof(Params) == 124, "Layout EEPROM v31 attendu : 124 octets");
 
 // Anciens formats EEPROM (uniquement pour les migrations).
 struct LegacyParamsV26 {
@@ -82,6 +93,17 @@ struct LegacyParamsV29 {
   uint16_t alarmesMasque, seuilBasMasque;
   int8_t delaiSilence;
 };
+// v60 (version 30) : la grille 32 fonctions avec delaiSilence, AVANT les
+// nouveaux champs v31 (memes octets, dans le meme ordre -> copie directe).
+struct LegacyParamsV30 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+};
+static_assert(sizeof(LegacyParamsV30) == 116, "Grille v30 attendue : 116 octets");
 
 extern Params basic;       // BASIC : toujours reecrite a l'usine
 extern Params custom[2];   // MEM 1 et MEM 2 (autonomes)
@@ -90,7 +112,6 @@ extern int8_t modeActuel;  // 0=Basic, 1=MEM 1, 2=MEM 2
 extern int8_t masterVeille, masterNav, masterConfort; // Grands fusibles (GLOBAUX)
 extern int8_t feuxActif;   // Feux de route (GLOBAL)
 extern int8_t relaisInternes[NB_RELAIS]; // Choix utilisateur, charge du profil
-extern uint32_t masqueFonctions; // Fonctions actives dans les menus (GLOBAUX)
 
 Params parametresUsine();
 void normaliserParams(Params &p);
@@ -110,9 +131,9 @@ void chargerGlobaux();
 void appliquerHorloge();      // Applique l'horloge reglee + sauvegarde
 
 extern const int EEPROM_ADDR_AUX;
-extern const uint16_t MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL2_DEFAUT;
-extern uint16_t masqueAccueil[3];    // Un masque d'accueil par profil
-extern uint16_t masqueAccueil2[3];   // Groupe secondaire (bande FIXE)
+extern const uint32_t MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL2_DEFAUT;
+extern uint32_t masqueAccueil[3];    // Un masque d'accueil par profil (32 bits)
+extern uint32_t masqueAccueil2[3];   // Groupe secondaire (bande FIXE)
 extern bool defileActif;             // true=AUTO, false=FIXE
 extern byte periodeGrappe;           // 0=5s 1=12s 2=20s
 

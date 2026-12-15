@@ -366,7 +366,7 @@ uint32_t masqueAlarmePrecedent = 0;
 
 bool enAlerte(byte i) {
   if (i >= NB_FONCTIONS) return false;
-  if (!(masqueFonctions & (1UL << i))) return false;        // Fonction desactivee
+  if (!(courant->masqueFonctions & (1UL << i))) return false; // Fonction desactivee
   if (!(courant->alarmesMasque & (1UL << i))) return false; // Non surveillee
   float seuil = courant->seuilAlarme[i] / 10.0f;
   float v = valeurInstrument(i);

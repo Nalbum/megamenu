@@ -118,6 +118,10 @@ bool popupMemoire = false;
 byte popupMemoireSelection = 0;
 bool pagePicker = false, homePicker = false;
 byte pagePickerSelection = 0, pickerSelection = 0;
+byte homePickerFenetre = 0;                // Fenetre du picker accueil (36 lignes)
+// Picker "Affich. accueil" : 3 options + 32 fonctions + RETOUR, 15 visibles
+const byte PICKER_NB_LIGNES = NB_FONCTIONS + 4;
+const byte PICKER_VISIBLES  = 15;
 bool groupeVert = true;
 byte indexGrappe = 0;
 unsigned long tGrappe = 0;
@@ -197,6 +201,7 @@ const char P_SONC[]    PROGMEM = "Son clic";
 const char P_REGL_E[]  PROGMEM = "Ecran";
 const char P_REGL_S[]  PROGMEM = "Son";
 const char P_REGL_H[]  PROGMEM = "Horloge";
+const char P_REGL_B[]  PROGMEM = "Bouton";
 const char P_AFFICH[]  PROGMEM = "Affich. accueil";
 const char P_THEME[]   PROGMEM = "Theme";
 const char P_RESET1[]  PROGMEM = "Reset memoire 1";
@@ -252,7 +257,7 @@ const char* const NOM_ECL[]             PROGMEM = {T_OFF, T_ROUGE, T_VERT};
 const char* const NOM_VEILLE[]          PROGMEM = {T_10S, T_30S, T_1MIN, T_4MIN};
 const char* const NOM_SILENCE[]         PROGMEM = {T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_PERIODES_GRAPPE[] PROGMEM = {T_5S, T_12S, T_20S};
-const char* const NOMS_PAGES[]          PROGMEM = {T_PALARM, T_PACCUEIL, T_PMODE, T_PINSTR, T_PINFOS, T_PJOURNAL, T_PREGL, T_PALERTES};
+const char* const NOMS_PAGES[]          PROGMEM = {T_PALARM, T_PALERTES, T_PACCUEIL, T_PMODE, T_PINSTR, T_PINFOS, T_PJOURNAL, T_PREGL};
 
 MENU(mVeille, TT_VEILLE,
   CHOIX(P_POMPE, courant->modePompe, NOM_POMPE),
@@ -305,8 +310,20 @@ MENU(mSon, TT_SON,
   NOMBRE(P_VA,   courant->volumeAlarme, 0, 10, 1),
   BASCULE(P_SONC, courant->sonClic)
 );
+// NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
+// vivent dans le profil (MEM 1/2 modifiables ; Basic reste a l'usine).
+const char TT_BOUTON[] PROGMEM = "BOUTON";
+const char P_BCLIC[]   PROGMEM = "Son clic (ms)";
+const char P_MLONG[]   PROGMEM = "Mi-long (x0,1s)";
+const char P_TLONG[]   PROGMEM = "Accueil (x0,1s)";
+MENU(mBouton, TT_BOUTON,
+  NOMBRE(P_BCLIC, courant->clicMs,   1, 60, 1),
+  NOMBRE(P_MLONG, courant->miLong,   5, 50, 1),
+  NOMBRE(P_TLONG, courant->tresLong, 10, 90, 1)
+);
 MENU(mReglages, TT_REGL,
   SOUS(P_REGL_E, mEcran), SOUS(P_REGL_S, mSon), SOUS(P_REGL_H, mHorloge),
+  SOUS(P_REGL_B, mBouton),
   ACTION(P_AFFICH, ouvrirConfigurationAccueil),
   ACTION(P_FONCT, ouvrirListeFonctions),
   ACTION(P_THEME, changerTheme),
@@ -357,7 +374,7 @@ const DescInstr DESC_INSTR[NB_FONCTIONS] PROGMEM = {
 byte fonctionVisible(byte k) {   // Index reel du k-ieme instrument actif
   byte v = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++) {
-    if (masqueFonctions & (1UL << i)) {
+    if (courant->masqueFonctions & (1UL << i)) {
       if (v == k) return i;
       v++;
     }
@@ -366,7 +383,7 @@ byte fonctionVisible(byte k) {   // Index reel du k-ieme instrument actif
 }
 
 byte nbItemsMenu(const Menu* m) {
-  if (m == &mInstr) return compterBits32(masqueFonctions);
+  if (m == &mInstr) return compterBits32(courant->masqueFonctions);
   return m->nb;
 }
 
@@ -374,7 +391,7 @@ byte nbItemsMenu(const Menu* m) {
 Item itemScratch;
 const Item* itemMenu(const Menu* m, byte i) {
   if (m != &mInstr) return &m->items[i];
-  byte f = (i < compterBits32(masqueFonctions)) ? fonctionVisible(i) : 0;
+  byte f = (i < compterBits32(courant->masqueFonctions)) ? fonctionVisible(i) : 0;
   itemScratch.type = T_INFO;
   itemScratch.nom   = (const char*)pgm_read_word(&DESC_INSTR[f].nom);
   itemScratch.unite = (const char*)pgm_read_word(&DESC_INSTR[f].unite);
@@ -407,7 +424,10 @@ void fermerEcrans() {
   for (byte k = 0; k < 5; k++) debutFenetre[k] = 0;   // Fenetres remises en haut
   pagePicker = false;
   homePicker = false;
+  homePickerFenetre = 0;
   fonPickerActive = false;
+  fonPickerSelection = 0;
+  fonPickerFenetre = 0;
   pageSpecialActive = false;
   journalNiveau = 0; journalSelection = 0; journalCategorie = 0;
   journalChamp = 0; journalOption = 0;
@@ -466,6 +486,7 @@ void appliquerActionDifferee() {
 void ouvrirConfigurationAccueil() {
   homePicker = true;
   pickerSelection = 0;
+  homePickerFenetre = 0;
   groupeVert = true;
 }
 
@@ -481,15 +502,18 @@ bool modificationVerrouillee(const Item& it, int8_t* val) {
   return false;
 }
 
+// v61 : l'accueil respecte la "Liste de fonctions" — seules les fonctions
+// actives (masqueFonctions du profil) peuvent s'afficher sur la page
+// principale, y compris les 20 capteurs NMEA 2000.
 void chargerInstrumentsAccueil() {
-  uint16_t masque = masqueAccueil[modeActuel];
+  uint32_t masque = masqueAccueil[modeActuel] & courant->masqueFonctions;
   byte n = 0;
   for (byte i = 0; i < 4; i++) instrumentsAccueil[i] = -1;
-  for (byte i = 0; i < 12 && n < 4; i++) if (masque & (1U << i)) instrumentsAccueil[n++] = i;
-  masque = masqueAccueil2[modeActuel];
+  for (byte i = 0; i < NB_FONCTIONS && n < 4; i++) if (masque & (1UL << i)) instrumentsAccueil[n++] = i;
+  masque = masqueAccueil2[modeActuel] & courant->masqueFonctions;
   n = 0;
   for (byte i = 0; i < 4; i++) instrumentsAccueil2[i] = -1;
-  for (byte i = 0; i < 12 && n < 4; i++) if (masque & (1U << i)) instrumentsAccueil2[n++] = i;
+  for (byte i = 0; i < NB_FONCTIONS && n < 4; i++) if (masque & (1UL << i)) instrumentsAccueil2[n++] = i;
 }
 
 // ---- Le grand routeur des clics ----
@@ -558,24 +582,28 @@ void actionClic() {
   }
 
   if (homePicker) {
+    // Lignes : 0-2 = options, 3..34 = les 32 fonctions, 35 = RETOUR.
     if (pickerSelection == 0) { defileActif = !defileActif; sauverRotation(); dessinerLignePickerAccueil(0); return; }
     if (pickerSelection == 1) { periodeGrappe = (periodeGrappe + 1) % 3; sauverRotation(); dessinerLignePickerAccueil(1); return; }
     if (pickerSelection == 2) { groupeVert = !groupeVert; dessinerLignePickerAccueil(2); return; }
-    if (pickerSelection == 15) { homePicker = false; dessinerMenu(); return; }
+    if (pickerSelection == PICKER_NB_LIGNES - 1) { homePicker = false; dessinerMenu(); return; }
     byte ins = pickerSelection - 3;
-    uint16_t &mVise  = groupeVert ? masqueAccueil[modeActuel]  : masqueAccueil2[modeActuel];
-    uint16_t &mAutre = groupeVert ? masqueAccueil2[modeActuel] : masqueAccueil[modeActuel];
-    if (mVise & (1U << ins)) {
-      mVise &= ~(1U << ins);
+    // v61 : une fonction desactivee dans la "Liste de fonctions" n'est pas
+    // selectionnable ici (elle ne pourrait de toute facon pas s'afficher).
+    if (!(courant->masqueFonctions & (1UL << ins))) return;
+    uint32_t &mVise  = groupeVert ? masqueAccueil[modeActuel]  : masqueAccueil2[modeActuel];
+    uint32_t &mAutre = groupeVert ? masqueAccueil2[modeActuel] : masqueAccueil[modeActuel];
+    if (mVise & (1UL << ins)) {
+      mVise &= ~(1UL << ins);
     } else {
-      mAutre &= ~(1U << ins);
-      if (compterBits(mVise) < 4) mVise |= (1U << ins);
+      mAutre &= ~(1UL << ins);
+      if (compterBits32(mVise) < 4) mVise |= (1UL << ins);
     }
     sauverMasqueAccueil();
     sauverRotation();
     chargerInstrumentsAccueil();
     forceAccueil = true;
-    for (byte k = 3; k < 15; k++) dessinerLignePickerAccueil(k);
+    for (byte k = 3; k < PICKER_NB_LIGNES - 1; k++) dessinerLignePickerAccueil(k);
     return;
   }
 
@@ -585,8 +613,8 @@ void actionClic() {
       dessinerMenu();
       return;
     }
-    masqueFonctions ^= (1UL << fonPickerSelection);   // ON <-> OFF
-    sauverGlobaux();
+    courant->masqueFonctions ^= (1UL << fonPickerSelection);   // ON <-> OFF
+    marquerDirty();   // v61 : reglage de profil
     dessinerLigneFonction(fonPickerSelection);
     return;
   }
@@ -802,24 +830,47 @@ void actionTourner(int crans) {
   }
 
   if (fonPickerActive) {                      // Ecran LISTE DE FONCTIONS
+    // Meme regle que les menus : fenetre de 5 lignes, saut de page,
+    // selection arrivee EN HAUT quand on depasse par le bas.
     byte ancienne = fonPickerSelection;
-    fonPickerSelection = (fonPickerSelection + crans + NB_FONCTIONS + 1) % (NB_FONCTIONS + 1);
-    if (ancienne == fonPickerSelection) return;
-    // Fenetre de 15 lignes : la selection reste visible (defilement simple)
-    if (fonPickerSelection < fonPickerFenetre) fonPickerFenetre = fonPickerSelection;
-    if (fonPickerSelection > fonPickerFenetre + 14) fonPickerFenetre = fonPickerSelection - 14;
-    for (byte i = fonPickerFenetre; i < fonPickerFenetre + 15 && i < NB_FONCTIONS + 1; i++)
-      dessinerLigneFonction(i);
+    int maxL = NB_FONCTIONS;                  // Derniere ligne = RETOUR
+    int l = fonPickerSelection + crans;
+    if (l < 0) l = maxL;
+    if (l > maxL) l = 0;
+    if (l == ancienne) return;
+    fonPickerSelection = l;
+    byte fen = fonPickerFenetre;
+    int nouveauDebut = fen;
+    if (l > fen + 4) {
+      nouveauDebut = (crans > 0 && ancienne == fen + 4) ? l : l - 4;
+    } else if (l < fen) {
+      nouveauDebut = (l > 4) ? l - 4 : 0;
+    }
+    fonPickerFenetre = nouveauDebut;
+    if (nouveauDebut != fen) {
+      int fin = min(maxL, nouveauDebut + 4);
+      for (int i = nouveauDebut; i <= fin; i++) dessinerLigneFonction(i);
+      if (fin - nouveauDebut < 4) {
+        tft.fillRect(0, 43 + (fin - nouveauDebut + 1) * 38, 240,
+                     (4 - (fin - nouveauDebut)) * 38, C_NUIT);
+      }
+    } else {
+      dessinerLigneFonction(ancienne);
+      dessinerLigneFonction(l);
+    }
     return;
   }
 
   if (homePicker) {
+    // 36 lignes : la fenetre de 15 suit la selection (comme les autres listes)
     byte ancienne = pickerSelection;
-    pickerSelection = ((pickerSelection + crans) % 16 + 16) % 16;
-    if (ancienne != pickerSelection) {
-      dessinerLignePickerAccueil(ancienne);
-      dessinerLignePickerAccueil(pickerSelection);
-    }
+    pickerSelection = ((pickerSelection + crans) % PICKER_NB_LIGNES + PICKER_NB_LIGNES) % PICKER_NB_LIGNES;
+    if (ancienne == pickerSelection) return;
+    if (pickerSelection < homePickerFenetre) homePickerFenetre = pickerSelection;
+    else if (pickerSelection > homePickerFenetre + PICKER_VISIBLES - 1)
+      homePickerFenetre = pickerSelection - (PICKER_VISIBLES - 1);
+    for (byte i = homePickerFenetre; i < homePickerFenetre + PICKER_VISIBLES && i < PICKER_NB_LIGNES; i++)
+      dessinerLignePickerAccueil(i);
     return;
   }
 
@@ -988,15 +1039,18 @@ void ligneStandard(int x, int y, int w, int h, const char* texte, bool sel, bool
 void dessinerBadgeMemoire() {
   tft.setFont(NULL);
   const uint16_t vertPages = 0x3666;
-  tft.fillRect(205, 7, 16, 18, vertPages);
-  tft.drawRect(205, 7, 16, 18, 0xD6BF);
-  tft.setTextSize(1);
+  // v61 : le numero de page est TOUT A GAUCHE, avant le logo et le titre,
+  // et un peu plus grand (texte taille 2).
+  tft.fillRect(3, 5, 24, 22, vertPages);
+  tft.drawRect(3, 5, 24, 22, 0xD6BF);
+  tft.setTextSize(2);
   tft.setTextColor(0xFFFF, vertPages);
-  tft.setCursor(210, 13);
+  tft.setCursor(9, 9);
   tft.print(page + 1);
   const uint16_t violet = 0x781F;
   tft.fillRect(223, 7, 16, 18, violet);
   tft.drawRect(223, 7, 16, 18, 0xD6BF);
+  tft.setTextSize(1);
   tft.setTextColor(0xFFFF, violet);
   tft.setCursor(228, 13);
   tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
@@ -1021,10 +1075,10 @@ void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint1
   tb[sizeof(tb) - 1] = 0;
   tft.fillRect(0, 0, 240, 36, C_PANNEAU);
   tft.fillRect(0, 35, 240, 2, C_TURQ);
-  if (icone) icone(4, 4, coulIcone);
+  if (icone) icone(30, 4, coulIcone);   // v61 : decalé, le badge page est a gauche
   tft.setTextSize(2);
   tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(36, 10);
+  tft.setCursor(62, 10);
   tft.print(tb);
   dessinerBadgeMemoire();
 }
@@ -1208,14 +1262,16 @@ void dessinerPopupSiVisible() {
 void dessinerBateau() {
   tft.fillRect(0, 0, 240, 52, C_NUIT);
   tft.fillRect(0, 51, 240, 1, C_TURQ);
-  dessinerLogoTiki(9, 8);
+  // v61 : numero de page a gauche (badge), puis le titre, puis le logo
+  // A DROITE du texte TIKI 26.
   tft.setTextSize(2);
   tft.setTextColor(C_BLANC, C_NUIT);
-  tft.setCursor(52, 12);
+  tft.setCursor(32, 12);
   tft.print(F("TIKI 26"));
+  dessinerLogoTiki(122, 8);
   tft.setTextSize(1);
   tft.setTextColor(C_MENTHE, C_NUIT);
-  tft.setCursor(53, 37);
+  tft.setCursor(33, 37);
   char b[16];
   snprintf(b, sizeof(b), "%02d:%02d  %02d/%02d", d.heure, d.minute, d.jour, d.mois);
   tft.print(b);
@@ -1355,7 +1411,13 @@ int8_t celluleInsAffichee[4] = {-1, -1, -1, -1};
 int celluleValAffichee[4] = {0, 0, 0, 0};
 
 int8_t insCellule(byte i) {
-  return defileActif ? (int8_t)(indexGrappe * 4 + i) : instrumentsAccueil2[i];
+  // v61 : la rotation AUTO balaire TOUTES les fonctions actives du profil
+  // (par paquets de 4) au lieu des 12 instruments historiques.
+  if (!defileActif) return instrumentsAccueil2[i];
+  byte nbActives = compterBits32(courant->masqueFonctions);
+  byte k = indexGrappe * 4 + i;
+  if (k >= nbActives) return -1;
+  return (int8_t)fonctionVisible(k);
 }
 
 void dessinerCelluleSecondaire(byte i) {
@@ -1365,7 +1427,7 @@ void dessinerCelluleSecondaire(byte i) {
   int8_t ins = insCellule(i);
   celluleInsAffichee[i] = ins;
   tft.setTextSize(1);
-  if (ins < 0 || ins > 11) {
+  if (ins < 0 || ins >= NB_FONCTIONS) {
     celluleValAffichee[i] = 0;
     tft.setTextColor(C_GRIS, C_PANNEAU);
     tft.setCursor(x + 4, 181); tft.print(F("--"));
@@ -1477,10 +1539,10 @@ void majAccueil() {
 
   static int minuteAffichee = -1;
   if ((force || minuteAffichee != d.minute) && !popupVisible) {
-    tft.fillRect(52, 35, 150, 10, C_NUIT);
+    tft.fillRect(31, 35, 150, 10, C_NUIT);
     tft.setTextSize(1);
     tft.setTextColor(C_MENTHE, C_NUIT);
-    tft.setCursor(53, 37);
+    tft.setCursor(33, 37);
     char b[16];
     snprintf(b, sizeof(b), "%02d:%02d  %02d/%02d", d.heure, d.minute, d.jour, d.mois);
     tft.print(b);
@@ -1515,7 +1577,7 @@ byte alertesListe(byte* liste) {
 void dessinerCompteurPageAlertes(byte nbAlertes) {
   byte surveillees = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)
-    if ((masqueFonctions & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillees++;
+    if (((courant->masqueFonctions) & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillees++;
   tft.fillRect(0, 38, 240, 14, C_NUIT);
   tft.setTextSize(1);
   tft.setTextColor(nbAlertes ? C_ROUGE : C_MENTHE, C_NUIT);
@@ -1663,7 +1725,7 @@ void majSyntheseAlarmes() {
   byte nb = compterBits32(causeAlarme());
   byte surveillances = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)
-    if ((masqueFonctions & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillances++;
+    if (((courant->masqueFonctions) & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillances++;
 
   tft.fillRect(18, 60, 200, 17, C_PANNEAU);
   tft.setTextSize(2);
@@ -1688,7 +1750,7 @@ void majSyntheseAlarmes() {
   tft.print(surveillances);
   tft.setTextColor(C_GRIS, C_PANNEAU);
   tft.print(F(" / "));
-  tft.print(compterBits32(masqueFonctions));
+  tft.print(compterBits32(courant->masqueFonctions));
 
   tft.fillRect(18, 202, 200, 17, C_PANNEAU);
   tft.setTextSize(2);
@@ -1733,7 +1795,7 @@ void dessinerSyntheseAlarmes() {
 // La liste d'alarmes affiche SEULEMENT les fonctions actives de la
 // "Liste de fonctions" : nbLignes = 1 (SON) + N fonctions + 3 (SON D'ALARME,
 // DUREE COUPURE, RETOUR). Une ligne -> son instrument reel via ces helpers.
-byte nbLignesAlarmes() { return 4 + compterBits32(masqueFonctions); }
+byte nbLignesAlarmes() { return 4 + compterBits32(courant->masqueFonctions); }
 
 byte fonctionDeLigneAlarme(byte ligne) {
   if (ligne == 0 || ligne >= nbLignesAlarmes() - 2) return 255;
@@ -1741,7 +1803,7 @@ byte fonctionDeLigneAlarme(byte ligne) {
 }
 
 byte ligneDeFonctionAlarme(byte fon) {
-  for (byte k = 0; k < compterBits32(masqueFonctions); k++)
+  for (byte k = 0; k < compterBits32(courant->masqueFonctions); k++)
     if (fonctionVisible(k) == fon) return k + 1;
   return 255;
 }
@@ -1881,7 +1943,7 @@ void dessinerListeAlarmes() {
 void majListeAlarmes() {
   static int anciennesValeurs[NB_FONCTIONS];
   static uint8_t anciensEtats[NB_FONCTIONS];
-  for (byte k = 0; k < compterBits32(masqueFonctions); k++) {
+  for (byte k = 0; k < compterBits32(courant->masqueFonctions); k++) {
     byte i = fonctionVisible(k);          // Index reel de la fonction
     int v10 = (int)lround(valeurInstrument(i) * 10.0f);
     uint8_t etat = ((courant->alarmesMasque >> i) & 1) | (enAlerte(i) ? 2 : 0);
@@ -2016,19 +2078,19 @@ void dessinerConfirmation() {
   if      (confirmation == CONF_RESET1)     { tft.setCursor(29, 88); tft.print(F("Reset memoire 1")); }
   else if (confirmation == CONF_RESET2)     { tft.setCursor(29, 88); tft.print(F("Reset memoire 2")); }
   else if (confirmation == CONF_VEILLE_OFF) { tft.setCursor(34, 88); tft.print(F("Couper veille")); }
-  else if (confirmation == CONF_ALARME_OFF) { tft.setCursor(30, 88); tft.print(F("Couper le son")); }
-  else if (confirmation == CONF_ALARME_ON)  { tft.setCursor(30, 88); tft.print(F("Activer le son")); }
+  else if (confirmation == CONF_ALARME_OFF) { tft.setCursor(14, 88); tft.print(F("Desactiver l'alarme")); }
+  else if (confirmation == CONF_ALARME_ON)  { tft.setCursor(18, 88); tft.print(F("Activer l'alarme")); }
   tft.setTextSize(1);
   tft.setTextColor(C_GRIS, C_PANNEAU);
   tft.setCursor(39, 119);
   if (confirmation == CONF_ALARME_OFF) {
-    tft.print(F("Couper le son des alarmes ?"));
-    tft.setCursor(48, 132);
-    tft.print(F("Les alertes restent affichees."));
+    tft.print(F("Desactiver l'alarme generale ?"));
+    tft.setCursor(28, 132);
+    tft.print(F("Le son sera coupe, alertes affichees."));
   } else if (confirmation == CONF_ALARME_ON) {
-    tft.print(F("Activer le son des alarmes ?"));
+    tft.print(F("Activer l'alarme generale ?"));
     tft.setCursor(40, 132);
-    tft.print(F("Les alertes sonneront a nouveau."));
+    tft.print(F("Le son reprendra immediatement."));
   } else {
     tft.print(F("Cette action modifie"));
     tft.setCursor(48, 132);
@@ -2420,35 +2482,37 @@ void ouvrirListeFonctions() {
   fonPickerFenetre = 0;
 }
 
+// v61 : la liste de fonctions utilise EXACTEMENT la geometric des sous-menus
+// (5 lignes de 38 px) et la meme regle de saut de selection.
 void dessinerLigneFonction(byte i) {
-  const byte FEN_LIGNES = 15;
-  if (i >= NB_FONCTIONS + 1) return;
-  if (i < fonPickerFenetre || i >= fonPickerFenetre + FEN_LIGNES) return;
-  int y = 28 + (i - fonPickerFenetre) * 13;
+  if (i > NB_FONCTIONS) return;
+  if (i < fonPickerFenetre || i > fonPickerFenetre + 4) return;
+  int y = 43 + (i - fonPickerFenetre) * 38;
   bool sel = (i == fonPickerSelection);
   uint16_t bg = sel ? C_SELECT : C_PANNEAU;
-  tft.fillRect(5, y, 230, 12, bg);
+  tft.fillRoundRect(5, y, 230, 33, 6, bg);
+  if (sel) tft.drawRoundRect(5, y, 230, 33, 6, C_JAUNE);
   tft.setTextSize(1);
   if (i >= NB_FONCTIONS) {                    // Derniere ligne : RETOUR
     tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE, bg);
-    tft.setCursor(10, y + 3);
-    tft.print(F("< RETOUR"));
+    tft.setCursor(15, y + 13);
+    tft.print(F("< Retour"));
     return;
   }
-  bool active = (masqueFonctions & (1UL << i)) != 0;
-  tft.setCursor(10, y + 3);
+  bool active = (courant->masqueFonctions & (1UL << i)) != 0;
+  tft.setCursor(15, y + 13);
   if (active) { tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg); tft.print(F("[x]")); }
   else        { tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);        tft.print(F("[ ]")); }
   char nom[12];
   lireNomInstrument(i, nom, sizeof(nom));
   tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
-  tft.setCursor(40, y + 3);
+  tft.setCursor(45, y + 13);
   tft.print(nom);
-  char un[6], nb[10];
+  char un[6], nb[12];
   lireUniteInstrument(i, un, sizeof(un));
   dtostrf(valeurInstrument(i), 1, decimalesInstrument(i), nb);
   tft.setTextColor(sel ? C_SEL_TXT : (active ? C_TURQ : C_GRIS), bg);
-  tft.setCursor(232 - (strlen(nb) + strlen(un)) * 6, y + 3);
+  tft.setCursor(228 - (strlen(nb) + strlen(un)) * 6, y + 13);
   tft.print(nb); tft.print(un);
 }
 
@@ -2457,11 +2521,12 @@ void dessinerListeFonctions() {
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
   dessinerBandeau(TT_FONCT, dessinerIconeEngrenage, C_JAUNE);
-  for (byte i = fonPickerFenetre; i < fonPickerFenetre + 15 && i < NB_FONCTIONS + 1; i++)
+  tft.fillRect(0, 38, 240, 184, C_NUIT);
+  for (byte i = fonPickerFenetre; i <= fonPickerFenetre + 4 && i <= NB_FONCTIONS; i++)
     dessinerLigneFonction(i);
   char pied[26];
   snprintf(pied, sizeof(pied), "ACTIVES %d/%d | Clic: ON/OFF",
-           compterBits32(masqueFonctions), NB_FONCTIONS);
+           compterBits32(courant->masqueFonctions), NB_FONCTIONS);
   tft.fillRect(0, 222, 240, 18, C_NUIT);
   tft.setTextSize(1);
   tft.setTextColor(C_GRIS, C_NUIT);
@@ -2513,7 +2578,7 @@ void majTextesDefilants() {
     if (alerteNonAffichee()) return;
     for (byte i = 0; i < 4; i++) {
       int8_t ins = insCellule(i);
-      if (ins < 0 || ins > 11) continue;
+      if (ins < 0 || ins >= NB_FONCTIONS) continue;
       char nom[12];
       lireNomInstrument((byte)ins, nom, sizeof(nom));
       dessinerTexteDefilant(7 + i * 57 + 4, 181, 47, nom, C_GRIS, C_PANNEAU);
@@ -2543,10 +2608,14 @@ void majTextesDefilants() {
 // ===========================================================================
 //  SECTION PICKER "AFFICH. ACCUEIL"
 // ===========================================================================
+// v61 : le picker accueil liste TOUTES les fonctions (32), pas seulement les
+// 12 instruments historiques. Une fonction desactivee (Liste de fonctions)
+// est affichee grisée et refuse la selection.
+
 void dessinerLignePickerAccueil(byte i) {
-  const byte PICKER_NB_LIGNES = 16;
   if (i >= PICKER_NB_LIGNES) return;
-  int y = 30 + i * 13;
+  if (i < homePickerFenetre || i >= homePickerFenetre + PICKER_VISIBLES) return;
+  int y = 28 + (i - homePickerFenetre) * 13;
   bool sel = (i == pickerSelection);
   uint16_t bg = sel ? C_SELECT : C_PANNEAU;
   tft.fillRect(5, y, 230, 12, bg);
@@ -2569,23 +2638,29 @@ void dessinerLignePickerAccueil(byte i) {
     tft.setTextColor(sel ? C_SEL_TXT : (groupeVert ? C_VERT_FIXE : C_ORANGE_FIXE), bg);
     tft.setCursor(150, y + 3);
     tft.print(groupeVert ? F("Principale") : F("Secondaire"));
-  } else if (i == 15) {
+  } else if (i == PICKER_NB_LIGNES - 1) {
     tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE, bg);
     tft.setCursor(10, y + 3);
     tft.print(F("< RETOUR"));
   } else {
     byte ins = i - 3;
-    bool dansVert = (masqueAccueil[modeActuel] & (1U << ins)) != 0;
-    bool dansOrange = (masqueAccueil2[modeActuel] & (1U << ins)) != 0;
+    bool fonctionOk = (courant->masqueFonctions & (1UL << ins)) != 0;
+    bool dansVert = (masqueAccueil[modeActuel] & (1UL << ins)) != 0;
+    bool dansOrange = (masqueAccueil2[modeActuel] & (1UL << ins)) != 0;
     tft.setCursor(10, y + 3);
     if (dansVert)       { tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);   tft.print(F("[x]")); }
     else if (dansOrange){ tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg); tft.print(F("[x]")); }
     else                { tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);        tft.print(F("[ ]")); }
     char nom[12];
     lireNomInstrument(ins, nom, sizeof(nom));
-    tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
+    tft.setTextColor(sel ? C_SEL_TXT : (fonctionOk ? C_BLANC : C_GRIS), bg);
     tft.setCursor(45, y + 3);
     tft.print(nom);
+    if (!fonctionOk) {                    // Marqueur "fonction desactivee"
+      tft.setTextColor(sel ? C_SEL_TXT : C_ROSE, bg);
+      tft.setCursor(200, y + 3);
+      tft.print(F("INACTIVE"));
+    }
   }
 }
 
@@ -2595,10 +2670,11 @@ void dessinerPickerAccueil() {
   tft.fillRect(0, 0, 240, 28, C_PANNEAU);
   tft.setTextSize(2);
   tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(8, 6);
-  tft.print(F("INSTR. ACCUEIL"));
+  tft.setCursor(30, 6);
+  tft.print(F("ACCUEIL"));
   dessinerBadgeMemoire();
-  for (byte i = 0; i < 16; i++) dessinerLignePickerAccueil(i);
+  for (byte i = homePickerFenetre; i < homePickerFenetre + PICKER_VISIBLES && i < PICKER_NB_LIGNES; i++)
+    dessinerLignePickerAccueil(i);
 }
 
 void dessinerLigneSelectionPage(byte i) {
