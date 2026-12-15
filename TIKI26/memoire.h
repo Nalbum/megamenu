@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 33;
+const byte EEPROM_VERSION = 34;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -87,15 +87,38 @@ struct Params {
   // reutilisaient les volumes du clic et de l'alarme).
   int8_t dblVolume;      // Volume du bip de double-clic (1..10)
   int8_t longVolume;     // Volume du bip de clic long (1..10)
+  // --- Nouveaux champs v34 (apposes EN FIN : migration v33 par simple copie) ---
+  int8_t veille1;        // v71 : delai de l'ECRAN DE VEILLE anime (index MS_VEILLE1,
+                         // 10 s..5 min). L'extinction totale reste 'veille', EN PLUS.
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
-// Params = 127 octets (v33), grille v32 = 125. Sur PC (verification) il ajoute
-// du padding : 136 / 132. Les adresses EEPROM sont TOUJOURS calculees avec
-// sizeof, donc justes dans les deux cas.
+// Params = 128 octets (v34), grille v33 = 127. Sur PC (verification) il ajoute
+// du padding : les adresses EEPROM sont TOUJOURS calculees avec sizeof,
+// donc justes dans les deux cas.
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 127, "Layout EEPROM v33 attendu (AVR) : 127 octets");
+static_assert(sizeof(Params) == 128, "Layout EEPROM v34 attendu (AVR) : 128 octets");
 #else
-static_assert(sizeof(Params) == 136, "Layout EEPROM v33 attendu (PC) : 136 octets");
+static_assert(sizeof(Params) == 136, "Layout EEPROM v34 attendu (PC) : 136 octets (veille1 dans un trou de padding)");
+#endif
+
+// v71 (version 33) : grille AVANT le champ veille1 (memes octets, dans le
+// meme ordre -> copie directe par memcpy).
+struct LegacyParamsV33 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+  uint32_t masqueFonctions;
+  int8_t clicMs, miLong, tresLong;
+  int8_t dblFenetre, clicFreq, dblDuree, dblFreq, longDuree, longFreq, alrmDuree, alrmFreq;
+  int8_t dblVolume, longVolume;
+};
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV33) == 127, "Grille v33 attendue (AVR) : 127 octets");
+#else
+static_assert(sizeof(LegacyParamsV33) == 136, "Grille v33 attendue (PC) : 136 octets");
 #endif
 
 // v65 (version 32) : grille AVANT les volumes par geste v33 (memes octets,

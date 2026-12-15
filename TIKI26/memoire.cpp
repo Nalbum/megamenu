@@ -72,6 +72,7 @@ Params parametresUsine() {
   p.longDuree = 60;  p.longFreq = 9;   // Clic long 60 ms a 900 Hz
   p.alrmDuree = 80;  p.alrmFreq = 18;  // Alarme 80 ms a 1800 Hz
   p.dblVolume = 4;  p.longVolume = 6;  // v65 : volumes par geste
+  p.veille1 = 1;                       // v71 : ecran de veille apres 30 s
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = 1;
   p.etatRelais[R_POMPE] = 0;      // La pompe est geree par le mode AUTO
   return p;
@@ -89,6 +90,7 @@ void normaliserParams(Params &p) {
   p.sonClic = p.sonClic ? 1 : 0;
   p.lumiere = constrain(p.lumiere, 1, 10);
   p.veille = constrain(p.veille, 0, 5);   // v71 : 6 durees d'extinction (5s..5min)
+  p.veille1 = constrain(p.veille1, 0, 4); // v71 : 5 durees d'ecran de veille
   p.delaiSilence = constrain(p.delaiSilence, 0, 2);
   // v67 : 0 = aucune fonction (choix "TOUT DESACTIVER") est un etat VALIDE,
   // on ne le remplace plus par les 12 fonctions historiques.
@@ -210,6 +212,16 @@ void convertirParamsV32(const LegacyParamsV32 &ancien, Params &nouveau) {
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV32));
   nouveau.dblVolume = 4;
   nouveau.longVolume = 6;
+  normaliserParams(nouveau);
+}
+
+// v71 : migration v33 -> v34. Le champ veille1 (delai de l'ecran de veille
+// anime) est appose en fin de grille -> copie directe, valeur d'usine pour
+// le nouveau champ (index 1 = 30 s).
+void convertirParamsV33(const LegacyParamsV33 &ancien, Params &nouveau) {
+  memset(&nouveau, 0, sizeof(nouveau));
+  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV33));
+  nouveau.veille1 = 1;
   normaliserParams(nouveau);
 }
 
@@ -671,6 +683,19 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 33) {
+    // Migration v33 -> v34 (v71) : champ veille1 appendu en fin de grille.
+    LegacyParamsV33 a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV33); }
+    basic = parametresUsine();
+    convertirParamsV33(a[1], custom[0]);
+    convertirParamsV33(a[2], custom[1]);
+    // Masques d'accueil relus a l'ANCIENNE adresse AUX (6 + 3 x 127 = 387).
+    const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV33);
+    if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
+      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+    sauverForce();                 // Reecrit immediatement au format 34
   } else if (v == 32) {
     // Migration v32 -> v33 (v65) : volumes par geste appendus en fin de grille.
     LegacyParamsV32 a[3];

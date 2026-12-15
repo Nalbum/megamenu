@@ -195,6 +195,7 @@ const char P_JOURR[]   PROGMEM = "Jour";
 const char P_MOIS[]    PROGMEM = "Mois";
 const char P_ANNEE[]   PROGMEM = "Annee (20xx)";
 const char P_LUMIERE[] PROGMEM = "Lumiere";
+const char P_VEILLE1[] PROGMEM = "Ecran de veille";
 const char P_VEILLEE[] PROGMEM = "Veille totale";
 const char P_LEDON[]   PROGMEM = "LED allumee";
 const char P_LEDF[]    PROGMEM = "LED force";
@@ -203,14 +204,21 @@ const char P_COUPER[]  PROGMEM = "Couper ecran";
 // Tonalite = centaines de Hz (affichee en kHz grace au diviseur NOMBRED).
 // v67 : plus aucun reglage de duree (fixes dans interface.h). Deux reglages
 // par geste : la TONALITE puis la FORCE (volume).
-const char P_S_CF[]  PROGMEM = "Clic court : tonalite (kHz)";
-const char P_S_CV[]  PROGMEM = "Clic court : force (1-10)";
-const char P_S_DQ[]  PROGMEM = "Double-clic : tonalite (kHz)";
-const char P_S_DV[]  PROGMEM = "Double-clic : force (1-10)";
-const char P_S_LQ[]  PROGMEM = "Clic long : tonalite (kHz)";
-const char P_S_LV[]  PROGMEM = "Clic long : force (1-10)";
-const char P_S_AQ[]  PROGMEM = "Alarme : tonalite (kHz)";
-const char P_S_AV[]  PROGMEM = "Alarme : force (1-10)";
+// v71 : labels du menu SON — un groupe par geste, dans l'ordre : duree (ms),
+// tonalite (x100 Hz, affichee 0,5 a 4,0), volume (1-10). Tout tient sur une
+// ligne sans defilement (20 caracteres maximum).
+const char P_S_CD[]  PROGMEM = "Clic court duree ms";
+const char P_S_CF[]  PROGMEM = "Clic court tonalite";
+const char P_S_CV[]  PROGMEM = "Clic court volume";
+const char P_S_DD[]  PROGMEM = "2x clic duree ms";
+const char P_S_DQ[]  PROGMEM = "2x clic tonalite";
+const char P_S_DV[]  PROGMEM = "2x clic volume";
+const char P_S_LD[]  PROGMEM = "Clic long duree ms";
+const char P_S_LQ[]  PROGMEM = "Clic long tonalite";
+const char P_S_LV[]  PROGMEM = "Clic long volume";
+const char P_S_AD[]  PROGMEM = "Alarme duree ms";
+const char P_S_AQ[]  PROGMEM = "Alarme tonalite";
+const char P_S_AV[]  PROGMEM = "Alarme volume";
 const char P_SONC[]  PROGMEM = "Clic sonore sur action";
 const char P_REGL_E[]  PROGMEM = "Ecran";
 const char P_REGL_S[]  PROGMEM = "Son";
@@ -269,7 +277,9 @@ const char* const NOM_MODE[]            PROGMEM = {T_BASIC, T_MEM1, T_MEM2};
 const char* const NOM_POMPE[]           PROGMEM = {T_AUTO, T_OFF, T_ON};
 const char* const NOM_FEUX[]            PROGMEM = {T_OFF, T_VOILE, T_MOTEUR, T_MOUILL};
 const char* const NOM_ECL[]             PROGMEM = {T_OFF, T_ROUGE, T_VERT};
-// v71 : extinction TOTALE (apres l'ecran de veille anime), 5 s a 5 min
+// v71 : timer 1 — ecran de veille anime (10 s..5 min)
+const char* const NOM_VEILLE1[]         PROGMEM = {T_10S, T_30S, T_1MIN, T_2MIN, T_5MIN};
+// v71 : timer 2 — extinction TOTALE, EN PLUS du timer 1 (5 s..5 min)
 const char* const NOM_VEILLE[]          PROGMEM = {T_5S, T_10S, T_30S, T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_SILENCE[]         PROGMEM = {T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_PERIODES_GRAPPE[] PROGMEM = {T_5S, T_12S, T_20S};
@@ -316,6 +326,7 @@ MENU(mHorloge, TT_HORLOGE,
 );
 MENU(mEcran, TT_ECRAN,
   NOMBRE(P_LUMIERE, basic.lumiere, 1, 10, 1),
+  CHOIX(P_VEILLE1,  basic.veille1, NOM_VEILLE1),
   CHOIX(P_VEILLEE,  basic.veille,  NOM_VEILLE),
   BASCULE(P_LEDON, basic.ledOn),
   NOMBRE(P_LEDF,   basic.ledForce, 1, 10, 1),
@@ -326,12 +337,16 @@ MENU(mEcran, TT_ECRAN,
 // Tous ces reglages vivent dans le profil : compatibles MEM 1/2, sauvegarde
 // differee automatique (marquerDirty est appele par le moteur de menus).
 MENU(mSon, TT_SON,
+  NOMBRE (P_S_CD, basic.clicMs,      1, 60, 5),
   NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
   NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
+  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 5),
   NOMBRED(P_S_DQ, basic.dblFreq,     5, 40, 1, 10),
   NOMBRE (P_S_DV, basic.dblVolume,   1, 10, 1),
+  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 5),
   NOMBRED(P_S_LQ, basic.longFreq,    5, 40, 1, 10),
   NOMBRE (P_S_LV, basic.longVolume,  1, 10, 1),
+  NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 5),
   NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
   NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
   BASCULE(P_SONC, basic.sonClic)
@@ -574,16 +589,17 @@ void chargerInstrumentsAccueil() {
 // tonalite, volume), on rejoue immediatement le GESTE correspondant avec les
 // valeurs en cours : on entend le resultat sans attendre le vrai declencheur.
 // v67 : les durees etant fixes, l'apercu ne joue que tonalite + force du
-// reglage modifie. Les durees viennent des constantes DUREE_BIP_* (interface.h).
+// reglage modifie. Les durees viennent de la memoire (clicMs, dblDuree,
+// longDuree, alrmDuree) : l apercu suit exactement les reglages.
 void apercuSon(int8_t* val) {
   if (val == &courant->clicFreq || val == &courant->volumeClic)
-    bip(DUREE_BIP_CLIC, courant->volumeClic, courant->clicFreq * 100);
+    bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
   else if (val == &courant->dblFreq || val == &courant->dblVolume)
-    bip(DUREE_BIP_DOUBLE, courant->dblVolume, courant->dblFreq * 100);
+    bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);
   else if (val == &courant->longFreq || val == &courant->longVolume)
-    bip(DUREE_BIP_LONG, courant->longVolume, courant->longFreq * 100);
+    bip(courant->longDuree, courant->longVolume, courant->longFreq * 100);
   else if (val == &courant->alrmFreq || val == &courant->volumeAlarme)
-    bip(DUREE_BIP_ALARME, courant->volumeAlarme, courant->alrmFreq * 100);
+    bip(courant->alrmDuree, courant->volumeAlarme, courant->alrmFreq * 100);
 }
 
 void actionClic() {
@@ -2640,8 +2656,7 @@ void dessinerLigne(int i) {
         valeur[sizeof(valeur) - 1] = 0;
       } else strcpy(valeur, "--");
     } else if (it.type == T_SOUS) {
-      sousMenu = true;
-      strcpy(valeur, "OUVRIR");
+      sousMenu = true;               // v71 : fleche seule (pas de texte "OUVRIR")
     } else if (it.type == T_ACTION) {
       if (it.action == changerTheme) {
         char* src = (char*)pgm_read_word(&NOM_THEMES[themeActuel]);
@@ -2650,10 +2665,7 @@ void dessinerLigne(int i) {
       }
       else if (it.action == demanderReset1 || it.action == demanderReset2)
         strcpy(valeur, "RESET");
-      else if (it.action == ouvrirConfigurationAccueil) {
-        strcpy(valeur, "OUVRIR"); sousMenu = true;
-      }
-      else strcpy(valeur, "EXEC");
+      sousMenu = true;               // v71 : TOUTES les actions -> meme fleche '>'
     } else if (it.type == T_INFO) {
       char nb[10];
       dtostrf(*it.info, 1, it.pas, nb);
@@ -2738,9 +2750,28 @@ void dessinerCorpsMenu() {
 
 // v70 : logo d'une page quelconque (le selecteur de pages l'affiche devant
 // chaque nom). dessinerIconePage() reste le raccourci pour la page courante.
+// v71 : logos manquants du selecteur de pages.
+// Maison = ACCUEIL ; cloche = ALERTES EN COURS (le triangle reste le logo
+// de la page ALARMES/reglages, pour bien les distinguer).
+void dessinerIconeAccueil(int x, int y, uint16_t c) {
+  tft.fillTriangle(x + 12, y, x, y + 10, x + 24, y + 10, c);   // toit
+  tft.fillRect(x + 3, y + 10, 18, 10, c);                      // corps
+  tft.fillRect(x + 17, y + 1, 3, 6, c);                        // cheminee
+}
+
+void dessinerIconeCloche(int x, int y, uint16_t c) {
+  tft.fillRect(x + 10, y, 4, 3, c);                            // anse
+  tft.fillCircle(x + 12, y + 9, 7, c);                         // corps
+  tft.fillRect(x + 5, y + 9, 15, 6, c);
+  tft.fillRect(x + 3, y + 15, 19, 3, c);                       // bord
+  tft.fillCircle(x + 12, y + 20, 2, c);                        // battant
+}
+
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c) {
   switch (p) {
     case PAGE_ALARMES: dessinerIconeAlarme(x, y, C_ROSE);    break;
+    case PAGE_ALERTES: dessinerIconeCloche(x, y, C_ROSE);    break;
+    case PAGE_ACCUEIL: dessinerIconeAccueil(x, y, C_MENTHE); break;
     case PAGE_MODE:    dessinerIconeMode(x, y, C_MENTHE);    break;
     case PAGE_INSTR:   dessinerIconeGauge(x, y, C_TURQ);     break;
     case PAGE_INFOS:   dessinerIconeInfo(x, y, C_MENTHE);    break;
@@ -3106,7 +3137,14 @@ void majTextesDefilants() {
       int y = 43 + (i - debut) * 38;
       bool selection = (i == sel);
       uint16_t fondL = (selection && edition) ? C_ORANGE : (selection ? C_SELECT : C_PANNEAU);
-      dessinerTexteDefilant(15, y + 13, 120, nomBuf, selection ? C_SEL_TXT : C_BLANC, fondL);
+      // v71 : respecter le decalage des icones du menu REGLAGES (sinon le
+      // texte revient sur l'icone a chaque rafraichissement).
+      int xn = 15, wn = 120;
+      if (m == &mReglages && i < nbM) {
+        xn = 30; wn = 105;
+        dessinerIconeReglages((byte)i, 12, y + 10, selection ? C_SEL_TXT : C_TURQ, fondL);
+      }
+      dessinerTexteDefilant(xn, y + 13, wn, nomBuf, selection ? C_SEL_TXT : C_BLANC, fondL);
     }
   }
 }

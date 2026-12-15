@@ -37,11 +37,12 @@ const byte CALE_BAB = 30, CALE_TRI = 31;
 const bool LED_ANODE_COMMUNE = false;  // Cablage de la LED RVB
 const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
 
-// v71 : veille 2 (extinction TOTALE, retroeclairage coupe) — duree EN PLUS
-// du delai fixe de la veille 1 (MS_VEILLE_ECRAN, voir interface.h). Mini 5 s,
-// maxi 5 min. L'ancien reglage "Veille" est reutilise (meme octet EEPROM),
-// aucune migration necessaire : les anciennes valeurs 0..3 tombent sur des
-// durees valides de la nouvelle table.
+// v71 : DOUBLE VEILLE REGLABLE (reglages > ECRAN) :
+//  - veille1 : ecran de veille ANIME, apres 10 s..5 min d'inactivite ;
+//  - veille  : extinction TOTALE (retroeclairage), EN PLUS de la veille 1
+//    (5 s..5 min, jamais moins de 5 s entre les deux, garanti par la table).
+// L'octet EEPROM de 'veille' est reutilise : aucune migration pour lui.
+const unsigned long MS_VEILLE1[]        = {10000UL, 30000UL, 60000UL, 120000UL, 300000UL};
 const unsigned long MS_VEILLE2[]        = {5000UL, 10000UL, 30000UL, 60000UL, 120000UL, 300000UL};
 const unsigned long MS_PERIODE_GRAPPE[] = {5000UL, 12000UL, 20000UL};
 
@@ -262,7 +263,7 @@ void loop() {
       // plusieurs alertes : silence x min (reglage delaiSilence) + page
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
       ecranNoir = false;
-      bip(DUREE_BIP_LONG, max(courant->longVolume, 3), courant->longFreq * 100);              // v67 : duree fixe
+      bip(courant->longDuree, max(courant->longVolume, 3), courant->longFreq * 100);              // v71 : duree reglable
       if (veilleAlarme) {
         // v68 : depuis la popup de veille -> silence x min puis retour en
         // veille CLASSIQUE (ecran coupe, sans popup). La LED continue de
@@ -306,7 +307,7 @@ void loop() {
       // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
       // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
-      bip(DUREE_BIP_DOUBLE, courant->dblVolume, courant->dblFreq * 100);        // v67 : duree fixe
+      bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);        // v71 : duree reglable
       if (pagePicker) {                             // Deja dans le selecteur
         pagePicker = false;                         // -> on le ferme
         dessinerMenu();
@@ -329,7 +330,7 @@ void loop() {
       // v63 : le bip de clic est joue AVANT l'action, pour qu'un eventuel
       // APERCU sonore (reglages du son) soit entendu par-dessus.
       if (courant->sonClic && !causeAlarme())
-        bip(DUREE_BIP_CLIC, courant->volumeClic, courant->clicFreq * 100);
+        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
       if (btn == 1) {
         if (!profondeur) flashBadge();              // v62 : feedback badge page
         actionClic();
@@ -448,12 +449,13 @@ void loop() {
     tAlarme = tGeste = millis();
     ecranNoir = false;
     veilleEcran = false;          // v71 : une alarme sort aussi de la veille 1
-    bip(DUREE_BIP_ALARME, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v67
+    bip(courant->alrmDuree, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v71 : duree reglable
   }
 
   // v71 : DOUBLE VEILLE, les deux mesurees depuis le DERNIER geste.
-  // Veille 1 : ecran d'attente anime, apres un delai FIXE (constante de code).
-  if (!ecranNoir && !veilleAlarme && !veilleEcran && millis() - tGeste > MS_VEILLE_ECRAN) {
+  // Veille 1 : ecran d'attente anime, apres le delai REGLABLE veille1.
+  if (!ecranNoir && !veilleAlarme && !veilleEcran
+      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 4)]) {
     veilleEcran = true;
     popupEtaitVisible = false;
     dessinerMenu();
@@ -462,7 +464,8 @@ void loop() {
   // a 5 min, comptees EN PLUS du delai de la veille 1 (jamais moins de 5 s
   // entre les deux, garanti par la table MS_VEILLE2).
   if (!ecranNoir && !veilleAlarme
-      && millis() - tGeste > MS_VEILLE_ECRAN + MS_VEILLE2[constrain(courant->veille, 0, 5)]) {
+      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 4)]
+                           + MS_VEILLE2[constrain(courant->veille, 0, 5)]) {
     veilleEcran = false;
     ecranNoir = true;
     popupEtaitVisible = false;

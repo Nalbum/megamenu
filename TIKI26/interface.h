@@ -127,9 +127,9 @@ extern bool edition;
 extern bool ecranNoir;             // Veille : QUE le retroeclairage s'eteint
 extern bool veilleDemandee;
 extern bool veilleEcran;           // v71 : veille 1 = ecran d'attente anime
-// v71 : delai FIXE (non reglable, constante de code) avant l'ecran de veille.
-// La veille 2 (extinction totale) est reglee EN PLUS, de 5 s a 5 min.
-const unsigned long MS_VEILLE_ECRAN = 30000UL;
+// v71 : les delais de veille sont REGLABLES (voir mEcran) :
+//  - veille1 : ecran de veille anime, table MS_VEILLE1 (TIKI26.ino) ;
+//  - veille  : extinction totale, EN PLUS, table MS_VEILLE2 (5 s..5 min).
 extern bool pageSpecialActive;
 extern bool fonPickerActive;              // Ecran "LISTE DE FONCTIONS" ouvert
 extern byte fonPickerSelection, fonPickerFenetre;
@@ -177,10 +177,9 @@ void actionTourner(int crans);
 // ---- SONS : durees FIXES (v67, plus reglables dans le menu) -----------------
 // Hierarchie garantie par construction : clic < double-clic < clic long.
 // Pour changer les durees : une seule ligne a modifier ici.
-const int DUREE_BIP_CLIC   = 8;    // ms — bip du clic simple
-const int DUREE_BIP_DOUBLE = 25;   // ms — bip du double-clic
-const int DUREE_BIP_LONG   = 60;   // ms — bip de confirmation du clic long
-const int DUREE_BIP_ALARME = 80;   // ms — bip de l'alarme sonore
+// v71 : les durees de bip ne sont plus des constantes — chaque geste a SA
+// duree reglable dans REGLAGES > SON (champs clicMs/dblDuree/longDuree/
+// alrmDuree de la memoire EEPROM).
 
 // ---- DESSIN : primitives + popups -------------------------------------------
 void dessinerAide(const __FlashStringHelper* texte);
