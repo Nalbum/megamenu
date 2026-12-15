@@ -1,0 +1,200 @@
+// ============================================================================
+//  BLOC INTERFACE - declarations
+//  Tout ce qui dialogue avec l'utilisateur : menus + navigation + affichage.
+//  L'etat de navigation (page courante, selections) vit ici aussi.
+//  INTERDITS : toucher a l'EEPROM directement (passer par memoire),
+//  calculer une alarme (passer par capteurs).
+// ============================================================================
+#ifndef TIKI_INTERFACE_H
+#define TIKI_INTERFACE_H
+
+#include <Arduino.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
+#include "memoire.h"
+
+// ---- Broches et vitesse de l'ecran (le seul materiel vu par l'interface) --
+const byte TFT_DC  = 9;
+const byte TFT_RST = 8;
+const byte TFT_BLK = 10;    // Retroeclairage : pilote par le .ino (energie)
+#define VITESSE_SPI 4000000
+
+// ---- Couleurs FIXES (identiques dans tous les themes, format RVB565) ------
+#define C_JAUNE       0xFFE0
+#define C_VERT        0x07E0
+#define C_ROUGE       0xF800
+#define C_GRIS        0x8410
+#define C_VERT_FIXE   0x3666
+#define C_ORANGE_FIXE 0xFD20
+#define C_BLEU_BARRE  0x1DFF
+
+extern Adafruit_ST7789 tft;
+
+// ---- THEMES ----------------------------------------------------------------
+extern uint16_t C_NUIT, C_PANNEAU, C_LIGNE, C_BLANC, C_TURQ, C_MENTHE,
+                C_ORANGE, C_ROSE, C_BLEU, C_SELECT, C_SEL_TXT;
+extern int8_t themeActuel;
+extern const char* const NOM_THEMES[] PROGMEM;
+void appliquerTheme(byte t);
+void appliquerPaletteActive();
+void chargerTheme();
+void sauverTheme();
+void changerTheme();
+
+// ---- MOTEUR DE MENUS -------------------------------------------------------
+enum Type { T_SOUS, T_BASCULE, T_NOMBRE, T_INFO, T_ACTION, T_CHOIX };
+
+struct Item {
+  Type type;                  // 1er champ : ordre impose aux macros
+  const char* nom;
+  int8_t* val;
+  int mini, maxi, pas;
+  const float* info;
+  const char* unite;
+  const Menu* sous;
+  void (*action)();
+  const char* const* noms;
+};
+struct Menu {
+  const char* titre;
+  const Item* items;
+  byte nb;                    // Calcule par la macro : l'affichage suit tout seul
+};
+
+#define SOUS(n,m)         {T_SOUS, n, 0, 0, 0, 0, 0, 0, &m, 0, 0}
+#define BASCULE(n,v)      {T_BASCULE, n, &v, 0, 1, 1, 0, 0, 0, 0, 0}
+#define REL(n,r)          BASCULE(n, relaisInternes[r])
+#define NOMBRE(n,v,a,b,p) {T_NOMBRE, n, &v, a, b, p, 0, 0, 0, 0, 0}
+#define INFO(n,v,un,dec)  {T_INFO, n, 0, 0, 0, dec, &v, un, 0, 0, 0}
+#define CHOIX(n,v,l)      {T_CHOIX, n, &v, 0, (int)(sizeof(l)/sizeof(*l))-1, 1, 0, 0, 0, 0, l}
+#define ACTION(n,f)       {T_ACTION, n, 0, 0, 0, 0, 0, 0, 0, f, 0}
+#define MENU(id, titre, ...) \
+  const Item id##_i[] = { __VA_ARGS__ }; \
+  const Menu id = { titre, id##_i, (byte)(sizeof(id##_i)/sizeof(Item)) };
+
+extern const char* const NOM_MODE[] PROGMEM;
+extern const char* const NOM_POMPE[] PROGMEM;
+extern const char* const NOM_FEUX[] PROGMEM;
+extern const char* const NOM_ECL[] PROGMEM;
+extern const char* const NOM_VEILLE[] PROGMEM;
+extern const char* const NOM_SILENCE[] PROGMEM;
+extern const char* const NOM_PERIODES_GRAPPE[] PROGMEM;
+extern const char* const NOMS_PAGES[] PROGMEM;
+extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
+                 TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
+                 TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[];
+extern const Menu* const PAGES[];
+extern const int NB_PAGES;
+
+const Menu* menuActuel();
+int8_t* valeurItem(const Item& it);   // Rebascule un pointeur vers le profil actif
+
+// ---- ETAT DE NAVIGATION ------------------------------------------------------
+enum { PAGE_ALARMES = 0, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR, PAGE_INFOS, PAGE_JOURNAL, PAGE_REGLAGES };
+
+enum ConfirmType { CONF_NONE, CONF_RESET1, CONF_RESET2, CONF_VEILLE_OFF, CONF_ALARME_OFF, CONF_ALARME_ON };
+extern ConfirmType confirmation;
+extern int confirmSelection;
+enum PendingKind { PENDING_AUCUN, PENDING_RECLIC, PENDING_SON_ALARME };
+extern PendingKind pendingAction;
+extern int pendingLigne;
+
+extern int  page;
+extern int  profondeur;
+extern const Menu* pile[5];
+extern byte idx[5];
+extern bool edition;
+extern bool ecranNoir;             // Veille : QUE le retroeclairage s'eteint
+extern bool veilleDemandee;
+extern bool pageSpecialActive;
+extern bool pageAlertes;           // Page plein ecran "ALERTES EN COURS"
+extern bool popupMemoire;
+extern byte popupMemoireSelection;
+extern bool pagePicker, homePicker;
+extern byte pagePickerSelection, pickerSelection;
+extern bool groupeVert;
+extern byte indexGrappe;
+extern unsigned long tGrappe;
+extern int8_t instrumentsAccueil[4];
+extern int8_t instrumentsAccueil2[4];
+extern bool forceAccueil;
+extern bool alarmeMenuOuvert, editionAlarme, seuilAlarmeEnEdition, delaiEnEdition;
+extern byte alarmeInstrumentSelection, alarmeChampSelection, premiereLigneAlarmes;
+extern const byte NB_LIGNES_ALARMES, HAUT_LIGNE0, HAUT_LIGNE;
+extern byte journalNiveau, journalSelection, journalCategorie, journalChamp, journalOption;
+extern char journalMessage[32];
+
+// ---- NAVIGATION --------------------------------------------------------------
+void fermerEcrans();
+void retourAccueil();
+void preparerVeille();
+void couperEcran();
+void ouvrirPopupMemoire(int ligne);
+void switcherVersMemoire(byte n);
+void appliquerActionDifferee();
+void ouvrirConfigurationAccueil();
+void demanderReset1();
+void demanderReset2();
+bool modificationVerrouillee(const Item& it, int8_t* val);
+void chargerInstrumentsAccueil();
+void actionClic();
+void actionTourner(int crans);
+void actionJournal();
+
+// ---- DESSIN : primitives + popups -------------------------------------------
+void dessinerAide(const __FlashStringHelper* texte);
+void ligneStandard(int x, int y, int w, int h, const char* texte, bool sel, bool fleche);
+void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint16_t coulIcone);
+void dessinerBadgeMemoire();
+void dessinerTriangleAlerte();
+void dessinerVague(int y, uint16_t couleur);
+void dessinerLogoTiki(int x, int y);
+void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
+                           uint16_t coul, uint16_t fond);
+void dessinerIconeAlarme(int x, int y, uint16_t c);
+void dessinerIconeMode(int x, int y, uint16_t c);
+void dessinerIconeGauge(int x, int y, uint16_t c);
+void dessinerIconeInfo(int x, int y, uint16_t c);
+void dessinerIconeJournal(int x, int y, uint16_t c);
+void dessinerIconeEngrenage(int x, int y, uint16_t c);
+void dessinerPopUpAlarme();
+void dessinerPopupMemoire();
+void dessinerPopupSiVisible();
+
+// ---- DESSIN : pages completes ------------------------------------------------
+void dessinerMenu();
+void dessinerBateau();
+void dessinerAccueil();
+void majAccueil();
+bool alerteNonAffichee();
+void dessinerPageAlertes();
+void majPageAlertes();
+void dessinerPageAlarmes();
+void dessinerListeAlarmes();
+void dessinerLigneListeAlarme(byte ligne, int y);
+int  yLigneAlarme(byte l);
+void majListeAlarmes();
+void majSyntheseAlarmes();
+void dessinerCompteurAlarmes();
+void dessinerChampAlarme(byte champ);
+void dessinerValeurFicheAlarme();
+void dessinerAideFicheAlarme();
+void dessinerConfirmation();
+void dessinerLigne(int i);
+void dessinerInfos();
+void dessinerJournal();
+void dessinerSelectionPagePrincipale();
+void dessinerLigneSelectionPage(byte i);
+void dessinerPickerAccueil();
+void dessinerLignePickerAccueil(byte i);
+void rafraichirInfosModifiees();
+void majTextesDefilants();
+
+// ---- Petits outils partagees -------------------------------------------------
+inline byte compterBits(uint16_t v) { byte n = 0; while (v) { n += v & 1U; v >>= 1; } return n; }
+inline void lireTextePGM(const char* const* table, byte i, char* buf, byte n) {
+  strncpy_P(buf, (const char*)pgm_read_word(&table[i]), n - 1);
+  buf[n - 1] = 0;
+}
+
+#endif

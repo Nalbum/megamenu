@@ -1,0 +1,387 @@
+// ============================================================================
+//  TIKI 26 - TABLEAU DE BORD - VERSION 59c (4 blocs)
+//
+//  BLOCS : TIKI26.ino  = materiel physique + orchestration (CE fichier)
+//          interface.* = menus + navigation + tout l'affichage
+//          capteurs.*  = donnees vivantes : mesures, moyennes, alarmes
+//          memoire.*   = donnees gravees : EEPROM, profils, journal, instantanes
+//
+//  REGLES D'OR :
+//   - seul memoire touche a l'EEPROM ;
+//   - la mise en veille ne concerne QUE l'energie (retroeclairage) :
+//     moyennes, alarmes, journal et relais continuent en arriere-plan.
+// ============================================================================
+#include <SPI.h>
+#include <Wire.h>
+#include <EEPROM.h>
+
+#include "capteurs.h"
+#include "memoire.h"
+#include "interface.h"
+
+// ============================================================================
+//  MATERIEL PHYSIQUE : encodeur, bouton, buzzer, LED, relais, cales
+//  (le chef d'orchestre est le seul a "toucher des fils")
+// ============================================================================
+const byte ENC_A = 3, ENC_B = 2, ENC_SW = 4;
+const byte LED_R = 44, LED_V = 45, LED_B = 46;
+const byte BUZZER = 5;
+const byte CALE_BAB = 30, CALE_TRI = 31;
+
+const bool RELAIS_ACTIF_BAS  = true;   // Les relais s'activent au niveau BAS
+const bool LED_ANODE_COMMUNE = false;  // Cablage de la LED RVB
+const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
+
+const unsigned long MS_VEILLE[]         = {10000UL, 30000UL, 60000UL, 240000UL};
+const unsigned long MS_PERIODE_GRAPPE[] = {5000UL, 12000UL, 20000UL};
+
+// ============================================================================
+//  RELAIS : etat FINAL calcule + ecriture I2C vers les 2 MCP23017
+//  (la nomenclature R_xxx et le choix utilisateur relaisInternes sont
+//   dans memoire ; ici on calcule les securites et on ecrit les broches)
+// ============================================================================
+int8_t relais[NB_RELAIS];          // Etat FINAL (apres masters et securites)
+
+const byte FEUX_BITS[] = {0, 0b0111, 0b1011, 0b1000};
+
+void calculerRelaisFinaux() {      // Recalcule a chaque tour de loop
+  for (int i = 0; i < NB_RELAIS; i++) relais[i] = relaisInternes[i];
+  relais[R_POMPE] = (courant->modePompe == 2) || (courant->modePompe == 0 && (caleBab || caleTri));
+  for (int i = 0; i < 4; i++) relais[R_POUPE + i] = (FEUX_BITS[feuxActif] >> i) & 1;
+  relais[R_ROUGE] = (courant->eclairage == 1);
+  relais[R_VERT]  = (courant->eclairage == 2);
+  if (!masterVeille)  { relais[R_VBAB] = 0; relais[R_VTRI] = 0; }
+  if (!masterNav)     { for (int i = R_PILOTE; i <= R_TAC; i++) relais[i] = 0; }
+  if (!masterConfort) { for (int i = R_FROID; i <= R_V2; i++) relais[i] = 0; }
+}
+
+void ecrireMCP(byte adr, byte reg, byte a, byte b) {
+  Wire.beginTransmission(adr);
+  Wire.write(reg);
+  Wire.write(a);
+  Wire.write(b);
+  Wire.endTransmission();
+}
+
+void ecrireRelais() {              // N'ecrit en I2C QUE si l'etat a change
+  uint32_t etat = 0;
+  for (int i = 0; i < NB_RELAIS; i++) if (relais[i]) etat |= (1UL << i);
+  if (RELAIS_ACTIF_BAS) etat = ~etat;
+  static uint32_t old = 0xFFFFFFFF;
+  if (etat == old) return;
+  old = etat;
+  for (byte c = 0; c < 2; c++) {
+    ecrireMCP(0x20 + c, 0x14, etat >> (16 * c), etat >> (16 * c + 8));
+    ecrireMCP(0x20 + c, 0x00, 0, 0);
+  }
+}
+
+// ============================================================================
+//  LED D'ETAT RVB
+// ============================================================================
+void setLed(int r, int v, int b) {
+  int val[3] = {r, v, b};
+  byte pin[3] = {LED_R, LED_V, LED_B};
+  for (int i = 0; i < 3; i++) {
+    int pwm = courant->ledOn ? (long)val[i] * courant->ledForce / 10 : 0;
+    analogWrite(pin[i], LED_ANODE_COMMUNE ? 255 - pwm : pwm);
+  }
+}
+
+void animerLed() {
+  unsigned long t = millis();
+  if (causeAlarme()) {
+    setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
+  } else if (ecranNoir) {
+    setLed(0, 0, 0);
+  } else if (profondeur || page != PAGE_ACCUEIL) {
+    setLed(0, 0, 65 + 40 * sin(t / 180.0) * sin(t / 400.0));
+  } else {
+    int ph = t % 4500;
+    int v = ph < 300 ? (140 - abs((int)ph - 150)) / 3 : 0;
+    setLed(0, v, 0);
+  }
+}
+
+// ============================================================================
+//  ENCODEUR ROTATIF + BOUTON (avec anti-rebond)
+// ============================================================================
+volatile int trans = 0;
+
+void isrEncodeur() {               // Interruption : compte les impulsions
+  static const int8_t t[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
+  static byte e = 3;
+  e = ((e << 2) | (digitalRead(ENC_A) << 1) | digitalRead(ENC_B)) & 15;
+  trans += t[e];
+}
+
+int lireCrans() {
+  noInterrupts();
+  int c = trans / PAS_PAR_CRAN;
+  trans -= c * PAS_PAR_CRAN;
+  interrupts();
+  return c;
+}
+
+int lireBouton() {                 // 0=rien 1=clic court 2=appui long (1,5 s)
+  static bool brut = HIGH, stable = HIGH, longFait = false;
+  static unsigned long tCh = 0, tApp = 0;
+  bool lu = digitalRead(ENC_SW);
+  if (lu != brut) { brut = lu; tCh = millis(); }
+  if (millis() - tCh > 25 && brut != stable) {
+    stable = brut;
+    if (stable == LOW) { tApp = millis(); longFait = false; }
+    else if (!longFait) return 1;
+  }
+  if (stable == LOW && !longFait && millis() - tApp > 1500) {
+    longFait = true;
+    return 2;
+  }
+  return 0;
+}
+
+// ============================================================================
+//  BUZZER (Timer3 : signal carre materiel)
+// ============================================================================
+unsigned long finBip = 0;
+
+void bip(int ms, int vol, int freq) {
+  if (vol <= 0) return;
+  unsigned top = 2000000UL / freq - 1;
+  TCCR3A = _BV(COM3A1) | _BV(WGM31);
+  TCCR3B = _BV(WGM33) | _BV(WGM32) | _BV(CS31);
+  ICR3 = top;
+  OCR3A = (top / 2) * vol * vol / 100;
+  finBip = millis() + ms;
+}
+
+void gererBip() {
+  if (finBip && millis() >= finBip) {
+    TCCR3A = 0;
+    TCCR3B = 0;
+    digitalWrite(BUZZER, LOW);
+    finBip = 0;
+  }
+}
+
+// ============================================================================
+//  SETUP
+// ============================================================================
+void setup() {
+  Wire.begin();
+  pinMode(CALE_BAB, INPUT_PULLUP);
+  pinMode(CALE_TRI, INPUT_PULLUP);
+  pinMode(BUZZER, OUTPUT);
+  pinMode(TFT_BLK, OUTPUT);
+  pinMode(LED_R, OUTPUT);
+  pinMode(LED_V, OUTPUT);
+  pinMode(LED_B, OUTPUT);
+  pinMode(ENC_A, INPUT_PULLUP);
+  pinMode(ENC_B, INPUT_PULLUP);
+  pinMode(ENC_SW, INPUT_PULLUP);
+
+  attachInterrupt(digitalPinToInterrupt(ENC_A), isrEncodeur, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ENC_B), isrEncodeur, CHANGE);
+
+  d.heure = 14; d.minute = 32; d.jour = 14; d.mois = 12; d.annee = 2026;
+
+  startMillis = millis();
+  charger();                    // Memoire : lit l'EEPROM (ou migre)
+  initMoyennes();               // Capteurs : remet les fenetres a zero
+  memoireChargerMoyennes();     // NOUVEAU : restitue le dernier instantane
+  chargerRotation();
+  chargerTheme();
+  appliquerTheme(themeActuel);
+  lireDonnees();
+  calculerRelaisFinaux();
+
+  tft.init(240, 240, SPI_MODE3);
+  tft.setSPISpeed(VITESSE_SPI);
+  tft.setRotation(2);
+  dessinerMenu();
+}
+
+// ============================================================================
+//  LOOP
+// ============================================================================
+void loop() {
+  static unsigned long tMaj = 0, tAlarme = 0, tGeste = 0, tJournalAuto = 0;
+  static unsigned long tInstantane = 0;   // NOUVEAU : timer des instantanes
+  static bool popupEtaitVisible = false;
+
+  gererBip();
+
+  // Moyennes : chaque seconde, VEILLE COMPRISE (rien ne se fige en fond)
+  if (millis() - tMoyenne >= 1000) {
+    tMoyenne = millis();
+    cumulerMoyennes();
+  }
+
+  // NOUVEAU : instantane des moyennes toutes les 60 min (duree EEPROM ~45 ans)
+  if (millis() - tInstantane >= MS_INSTANTANE_MOYENNES) {
+    tInstantane = millis();
+    memoireInstantaneMoyennes();
+  }
+
+  if (millis() - tJournalAuto >= INTERVALLE_JOURNAL_AUTO) {
+    tJournalAuto = millis();
+    if (d.vitesse > 0.5f) ajouterPointJournal(2);
+  }
+
+  caleBab = digitalRead(CALE_BAB) == LOW;
+  caleTri = digitalRead(CALE_TRI) == LOW;
+  calculerRelaisFinaux();
+
+  int btn = lireBouton();
+  int cr  = lireCrans();
+
+  if (btn || cr) {
+    tGeste = millis();
+    if (btn == 2) {                                 // APPUI LONG (1,5 s)
+      if (popupAlarmeVisible() && !pageAlertes) {
+        basculerSilenceAlarme();
+        dessinerMenu();
+      } else if (pageAlertes) {
+        basculerSilenceAlarme();                    // long = couper le son
+        dessinerPageAlertes();
+      } else if (!profondeur && page == PAGE_ACCUEIL && !pagePicker && !homePicker
+                 && confirmation == CONF_NONE && !popupMemoire) {
+        pageAlertes = true;                         // long accueil = ALERTES
+        dessinerMenu();
+      } else {
+        retourAccueil();
+      }
+    } else if (ecranNoir) {
+      ecranNoir = false;                            // Reveil : juste l'ecran
+      dessinerMenu();
+    } else {
+      if (btn == 1) actionClic();
+      else if (cr) actionTourner(cr);
+      if (courant->sonClic && !causeAlarme())
+        bip(btn ? 30 : 15, courant->volumeClic, 2000);
+    }
+    if (cr) dessinerPopupSiVisible();
+  }
+
+  if (veilleDemandee) {
+    veilleDemandee = false;
+    preparerVeille();
+    ecranNoir = true;          // Veille = retroeclairage coupe, RIEN d'autre
+    popupEtaitVisible = false;
+  }
+
+  // ---- Suivi des alertes : dessins CIBLES ----
+  int masqueAlarmeActuel = causeAlarme();
+  int nouvellesAlarmes = masqueAlarmeActuel & ~masqueAlarmePrecedent;
+  bool changementEtatAlarme = (masqueAlarmeActuel != masqueAlarmePrecedent);
+
+  if (nouvellesAlarmes) {
+    silenceAlarmeJusquaNouvelle = false;
+    finSilenceAlarme = 0;
+    alarmeAcquitee = false;
+    alerteRecente = 0;
+    for (byte i = 0; i < 12; i++)
+      if (nouvellesAlarmes & (1 << (i + 1))) { alerteRecente = i + 1; break; }
+  }
+  if (silenceAlarmeJusquaNouvelle && !masqueAlarmeActuel) {
+    silenceAlarmeJusquaNouvelle = false;
+    finSilenceAlarme = 0;
+  }
+  if (silenceAlarmeJusquaNouvelle && (long)(millis() - finSilenceAlarme) >= 0) {
+    silenceAlarmeJusquaNouvelle = false;
+    finSilenceAlarme = 0;
+    alarmeAcquitee = false;
+    dessinerMenu();
+  }
+  if (!masqueAlarmeActuel) {
+    alarmeAcquitee = false;
+    alerteRecente = -1;
+  }
+
+  if (changementEtatAlarme) {
+    dessinerTriangleAlerte();
+    if (popupAlarmeVisible() && popupEtaitVisible) {
+      dessinerPopUpAlarme();
+    } else if (pageAlertes) {
+      dessinerPageAlertes();
+    } else if (!profondeur && page == PAGE_ALARMES) {
+      if (alarmeMenuOuvert && !editionAlarme) {
+        dessinerCompteurAlarmes();
+        majListeAlarmes();
+      } else if (!alarmeMenuOuvert) {
+        majSyntheseAlarmes();
+      }
+    } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()) {
+      dessinerBateau();
+    }
+  }
+  masqueAlarmePrecedent = masqueAlarmeActuel;
+
+  if (!ecranNoir && popupAlarmeVisible() && !popupEtaitVisible && !pageAlertes) {
+    dessinerPopUpAlarme();
+  }
+  if (ecranNoir || (!popupAlarmeVisible() && popupEtaitVisible)) {
+    if (!ecranNoir && !pageAlertes) dessinerMenu();
+    popupEtaitVisible = false;
+  } else {
+    popupEtaitVisible = popupAlarmeVisible() && !pageAlertes;
+  }
+
+  if (masqueAlarmeActuel && courant->alarmesActives && !silenceAlarmeJusquaNouvelle
+      && !alarmeAcquitee && millis() - tAlarme > 900) {
+    tAlarme = tGeste = millis();
+    ecranNoir = false;
+    bip(240, max(courant->volumeAlarme, 6), 1800);
+  }
+
+  // Veille automatique : retroeclairage seulement, le fond continue de tourner
+  if (!ecranNoir && millis() - tGeste > MS_VEILLE[constrain(courant->veille, 0, 3)]) {
+    preparerVeille();
+    ecranNoir = true;
+    popupEtaitVisible = false;
+  }
+
+  // ---- Rafraichissement lent (1 fois par seconde, ecran allume seulement) --
+  if (millis() - tMaj > 1000 && !ecranNoir) {
+    tMaj = millis();
+    if (confirmation != CONF_NONE || popupMemoire
+        || (popupAlarmeVisible() && !pageAlertes)) {
+      // Ecrans modaux : aucun rafraichissement (stabilite)
+    } else if (pagePicker) {
+      // Statique
+    } else if (pageAlertes) {
+      majPageAlertes();
+    } else if (!profondeur && page == PAGE_ALARMES) {
+      if (editionAlarme) {
+        dessinerValeurFicheAlarme();
+      } else if (alarmeMenuOuvert) {
+        dessinerCompteurAlarmes();
+        majListeAlarmes();
+      } else {
+        majSyntheseAlarmes();
+      }
+    } else if (!profondeur && page == PAGE_ACCUEIL && !homePicker) {
+      if (defileActif && !alerteNonAffichee()
+          && millis() - tGrappe > MS_PERIODE_GRAPPE[periodeGrappe]) {
+        tGrappe = millis();
+        indexGrappe = (indexGrappe + 1) % 3;
+      }
+      majAccueil();
+    } else if (profondeur) {
+      rafraichirInfosModifiees();
+    }
+  }
+
+  static unsigned long tDefile = 0;
+  if (millis() - tDefile > 200) {
+    tDefile = millis();
+    majTextesDefilants();
+  }
+
+  // SEUL effet de la veille : le retroeclairage
+  analogWrite(TFT_BLK, ecranNoir ? 0 : courant->lumiere * 255 / 10);
+  ecrireRelais();
+  animerLed();
+
+  sauverSiNecessaire();
+}
