@@ -3,14 +3,14 @@
 //  Tout ce qui est GRAVE : profils, zones EEPROM, journal, instantanes.
 //  REGLE D'OR : seul ce bloc touche a l'EEPROM. Personne d'autre.
 //
-//  Plan EEPROM (version 31, v61) — tailles SANS padding, comme sur le Mega :
+//  Plan EEPROM (version 32, v63) — tailles SANS padding, comme sur le Mega :
 //    0        : numero de version
 //    1..5     : mode actif + 3 fusibles (copies aussi dans GLOBAUX)
 //    6..356   : les 3 grilles (Basic, MEM 1, MEM 2) - 117 octets chacune.
 //               NOUVEAU v31 : la Liste de fonctions et les durees du bouton
 //               vivent DANS le profil (Basic = usine verrouillee, MEM 1/2
 //               modifiables). Masques d'accueil elargis a 32 bits.
-//    357..    : zone AUX (masques accueil 32 bits + entete journal, fin 2933)
+//    381..    : zone AUX (masques accueil 32 bits ; journal de bord supprime v63)
 //    2960     : zone GLOBAUX (sig 0xDB) : fusibles, feux, mode, horloge
 //    2980     : zone ROT (sig 0xD8) : masques secondaires + defilement
 //    3000..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
@@ -24,7 +24,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 31;
+const byte EEPROM_VERSION = 32;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -66,16 +66,46 @@ struct Params {
   int8_t clicMs;         // Duree du clic sonore en millisecondes (1..60)
   int8_t miLong;         // v62 : NON UTILISE (mi-long remplace par double-clic).
                          // Champ conserve : ne PAS retirer (format EEPROM v31).
-  int8_t tresLong;       // Seuil d'appui tres long = accueil, x100 ms (10..90)
+  int8_t tresLong;       // Seuil d'appui clic long = accueil, x100 ms (10..30)
+  // --- Nouveaux champs v32 (apposes EN FIN : migration v31 par simple copie) ---
+  // Sons individuels par geste (v63). Toutes les tonalites sont en CENTAINES
+  // de Hz (20 = 2000 Hz) ; les durees en millisecondes ; dblFenetre en
+  // DIZAINES de ms (35 = 350 ms). Compatibles MEM 1/2 + sauvegarde differee.
+  int8_t dblFenetre;     // Fenetre du double-clic, x10 ms (10..60 -> 0,1..0,6 s)
+  int8_t clicFreq;       // Tonalite du clic court, x100 Hz (5..40)
+  int8_t dblDuree;       // Duree du bip de double-clic, ms (10..100)
+  int8_t dblFreq;        // Tonalite du double-clic, x100 Hz (5..40)
+  int8_t longDuree;      // Duree du bip de clic long, ms (30..120)
+  int8_t longFreq;       // Tonalite du clic long, x100 Hz (5..40)
+  int8_t alrmDuree;      // Duree du bip d'alarme, ms (50..120)
+  int8_t alrmFreq;       // Tonalite de l'alarme, x100 Hz (5..40)
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
-// Params = 117 octets, grille v30 = 110. Sur PC (verification) il ajoute du
-// padding : 124 / 116. Les adresses EEPROM sont TOUJOURS calculees avec
+// Params = 125 octets (v32), grille v31 = 117. Sur PC (verification) il ajoute
+// du padding : 132 / 124. Les adresses EEPROM sont TOUJOURS calculees avec
 // sizeof, donc justes dans les deux cas.
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 117, "Layout EEPROM v31 attendu (AVR) : 117 octets");
+static_assert(sizeof(Params) == 125, "Layout EEPROM v32 attendu (AVR) : 125 octets");
 #else
-static_assert(sizeof(Params) == 124, "Layout EEPROM v31 attendu (PC) : 124 octets");
+static_assert(sizeof(Params) == 132, "Layout EEPROM v32 attendu (PC) : 132 octets");
+#endif
+
+// v62 (version 31) : grille AVANT les champs sonores v32 (memes octets, dans
+// le meme ordre -> copie directe par memcpy).
+struct LegacyParamsV31 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+  uint32_t masqueFonctions;
+  int8_t clicMs, miLong, tresLong;
+};
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV31) == 117, "Grille v31 attendue (AVR) : 117 octets");
+#else
+static_assert(sizeof(LegacyParamsV31) == 124, "Grille v31 attendue (PC) : 124 octets");
 #endif
 
 // Anciens formats EEPROM (uniquement pour les migrations).
@@ -160,8 +190,7 @@ void sauverMasqueAccueil();
 //  JOURNAL DE BORD : les points gravees sont ici. Les textes des rubriques
 //  (interface) sont dans interface.cpp.
 // ---------------------------------------------------------------------------
-extern const unsigned long INTERVALLE_JOURNAL_AUTO;   // Point auto : 15 min
-void ajouterPointJournal(byte evenement);             // 2 = point automatique
+// (journal de bord supprime en v63 : la page est vide, aucun point EEPROM)
 
 // ---------------------------------------------------------------------------
 //  INSTANTANES DES MOYENNES (tampon tournant de 4 emplacements)

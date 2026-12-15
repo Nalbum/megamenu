@@ -62,6 +62,12 @@ Params parametresUsine() {
   p.masqueFonctions = 0x00000FFF;   // Usine : les 12 fonctions historiques actives
   p.clicMs = 8;                     // Clic bref par defaut
   p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
+  // v63 : sons individuels par geste (voir memoire.h pour les unites)
+  p.dblFenetre = 35;                // Fenetre double-clic 350 ms
+  p.clicFreq = 20;                  // Clic court 2000 Hz
+  p.dblDuree = 30;   p.dblFreq = 15;   // Double-clic 30 ms a 1500 Hz
+  p.longDuree = 100; p.longFreq = 9;   // Clic long 100 ms a 900 Hz
+  p.alrmDuree = 120; p.alrmFreq = 18;  // Alarme 120 ms a 1800 Hz
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = 1;
   p.etatRelais[R_POMPE] = 0;      // La pompe est geree par le mode AUTO
   return p;
@@ -83,6 +89,15 @@ void normaliserParams(Params &p) {
   p.masqueFonctions = p.masqueFonctions ? p.masqueFonctions : 0x00000FFF;
   p.clicMs = constrain(p.clicMs, 1, 60);
   p.tresLong = constrain(p.tresLong, 10, 30);   // v62 : clic long entre 1 et 3 s
+  // v63 : sons par geste
+  p.dblFenetre = constrain(p.dblFenetre, 10, 60);
+  p.clicFreq   = constrain(p.clicFreq,   5, 40);
+  p.dblDuree   = constrain(p.dblDuree,  10, 100);
+  p.dblFreq    = constrain(p.dblFreq,    5, 40);
+  p.longDuree  = constrain(p.longDuree, 30, 120);
+  p.longFreq   = constrain(p.longFreq,   5, 40);
+  p.alrmDuree  = constrain(p.alrmDuree, 50, 120);
+  p.alrmFreq   = constrain(p.alrmFreq,   5, 40);
   for (byte a = 0; a < 32; a++)
     p.seuilAlarme[a] = constrain(p.seuilAlarme[a], seuilMiniInstrument(a), seuilMaxiInstrument(a));
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = p.etatRelais[i] ? 1 : 0;
@@ -159,6 +174,19 @@ void convertirParamsV29(const LegacyParamsV29 &ancien, Params &nouveau) {
 
 // v30 -> v31 : les memes octets (nouveaux champs apposes en fin de grille).
 // masqueFonctions est repris de l'ancienne zone GLOBAUX (voir migrer...V30).
+void convertirParamsV31(const LegacyParamsV31 &ancien, Params &nouveau) {
+  memset(&nouveau, 0, sizeof(nouveau));
+  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV31));
+  // v63 : la grille v31 se terminait au champ tresLong ; les champs sonores
+  // v32 n'existaient pas -> valeurs d'usine.
+  nouveau.dblFenetre = 35;
+  nouveau.clicFreq = 20;
+  nouveau.dblDuree = 30;   nouveau.dblFreq = 15;
+  nouveau.longDuree = 100; nouveau.longFreq = 9;
+  nouveau.alrmDuree = 120; nouveau.alrmFreq = 18;
+  normaliserParams(nouveau);
+}
+
 void convertirParamsV30(const LegacyParamsV30 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV30));
@@ -252,10 +280,12 @@ void appliquerHorloge() {
 //  Layout : 0=sig, 1..12 = 3 masques de 4 o, 13..15 = entete journal,
 //  16.. = 64 records de 40 o (fin : AUX+2576 = 2954).
 // ---------------------------------------------------------------------------
-const int AUX_JOURNAL_ENTETE = EEPROM_ADDR_AUX + 13;
-
+// ---------------------------------------------------------------------------
+//  ZONE AUX : masques d'accueil (32 bits). v63 : le journal de bord est
+//  supprime (page vide), la zone ne contient plus que 1 + 12 octets.
+// ---------------------------------------------------------------------------
 void initialiserStockageAux() {
-  if (AUX_JOURNAL_ENTETE + 3 + 64 * 40 > EEPROM.length()) return;
+  if (EEPROM_ADDR_AUX + 13 > EEPROM.length()) return;
 
   if (EEPROM.read(EEPROM_ADDR_AUX) != AUX_MAGIC) {
     EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
@@ -265,11 +295,6 @@ void initialiserStockageAux() {
       EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
       if (!masqueAccueil[i]) masqueAccueil[i] = MASQUE_ACCUEIL_DEFAUT;
     }
-  }
-
-  if (EEPROM.read(AUX_JOURNAL_ENTETE) != 0xA6) {
-    EEPROM.update(AUX_JOURNAL_ENTETE, 0xA6);
-    EEPROM.update(AUX_JOURNAL_ENTETE + 1, 0); EEPROM.update(AUX_JOURNAL_ENTETE + 2, 0);
   }
 }
 
@@ -304,57 +329,8 @@ void sauverMasqueAccueil() {
   EEPROM.put(EEPROM_ADDR_AUX + 1 + modeActuel*4, masqueAccueil[modeActuel]);
 }
 
-// ---------------------------------------------------------------------------
-//  JOURNAL DE BORD : point compact, tampon circulaire de 64
-//  (usure repartie sur 64 cellules -> regle anti-usure n.3)
-// ---------------------------------------------------------------------------
-struct JournalRecord {
-  uint16_t minuteJour;
-  uint8_t jour, mois;
-  uint16_t annee;
-  int32_t latitudeE6, longitudeE6;
-  uint16_t cap10, vitesse10, vent10, directionVent10;
-  uint16_t fond10, temperatureEau10, batterie100, charge10;
-  uint16_t tensionMoteur100, carburant10, solaireW, eolienW;
-  uint8_t evenement;
-  uint8_t flags;
-};
-const byte NB_JOURNAL_MAX = 64;
-const unsigned long INTERVALLE_JOURNAL_AUTO = 900000UL;   // 15 min
-byte journalHead = 0, journalCount = 0;
-
-int adresseJournal(byte index) {
-  return EEPROM_ADDR_AUX + 16 + sizeof(JournalRecord) * index;
-}
-
-void ajouterPointJournal(byte evenement) {
-  JournalRecord r;
-  r.minuteJour = (uint16_t)d.heure * 60U + d.minute;
-  r.jour = d.jour; r.mois = d.mois; r.annee = d.annee;
-  r.latitudeE6  = (int32_t)lround(d.latitude  * 1000000.0f);
-  r.longitudeE6 = (int32_t)lround(d.longitude * 1000000.0f);
-  r.cap10 = (uint16_t)constrain((int)lround(d.cap*10), 0, 3599);
-  r.vitesse10 = (uint16_t)constrain((int)lround(d.vitesse*10), 0, 999);
-  r.vent10 = (uint16_t)constrain((int)lround(d.vent*10), 0, 999);
-  r.directionVent10 = (uint16_t)constrain((int)lround(d.directionVent*10), 0, 3599);
-  r.fond10 = (uint16_t)constrain((int)lround(d.fond*10), 0, 999);
-  r.temperatureEau10 = (uint16_t)constrain((int)lround(d.tEau*10), 0, 999);
-  r.batterie100 = (uint16_t)constrain((int)lround(d.v200*100), 0, 3000);
-  r.charge10 = (uint16_t)constrain((int)lround(d.soc*10), 0, 1000);
-  r.tensionMoteur100 = (uint16_t)constrain((int)lround(d.vMot*100), 0, 3000);
-  r.carburant10 = (uint16_t)constrain((int)lround(d.carburant*10), 0, 1000);
-  r.solaireW = (uint16_t)constrain((int)lround(d.pPV), 0, 65535);
-  r.eolienW = (uint16_t)constrain((int)lround(d.pEol), 0, 65535);
-  r.evenement = evenement;
-  r.flags = (SIMULATION_ACTIVEE ? 1 : 0) | (d.moteur ? 2 : 0);
-  EEPROM.put(adresseJournal(journalHead), r);
-  journalHead = (journalHead + 1) % NB_JOURNAL_MAX;
-  if (journalCount < NB_JOURNAL_MAX) journalCount++;
-  int ja = AUX_JOURNAL_ENTETE;
-  EEPROM.update(ja, 0xA6);
-  EEPROM.update(ja + 1, journalHead);
-  EEPROM.update(ja + 2, journalCount);
-}
+// v63 : le journal de bord (64 records EEPROM) est SUPPRIME. La page du
+// meme nom devient vide ; le journal des ALARMES (RAM, journal.h) le remplace.
 
 // ---------------------------------------------------------------------------
 //  SAUVEGARDE DIFFEREE (regles anti-usure n.1 : update() partout, n.2 : differe)
@@ -562,22 +538,15 @@ void migrerZonesDepuisV30() {
     periodeGrappe = constrain(EEPROM.read(2708), 0, 2);
   }
 
-  // --- 3. Ancien AUX (adresse 336 sur AVR) : masques 16 bits + entete journal -
+  // --- 3. Ancien AUX (adresse 336 sur AVR) : masques d'accueil --------------
+  // v63 : le journal de bord n'existe plus, on ne recopie que les masques.
   uint32_t anciensMasques[3] = {MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL_DEFAUT};
-  byte ancHead = 0, ancCount = 0;
-  bool journalValide = (EEPROM.read(OLD_AUX) == AUX_MAGIC);
-  if (journalValide) {
+  if (EEPROM.read(OLD_AUX) == AUX_MAGIC) {
     for (byte i = 0; i < 3; i++) {
       uint16_t m16 = 0;
       EEPROM.get(OLD_AUX + 1 + i*2, m16);
       anciensMasques[i] = m16;
     }
-    if (EEPROM.read(OLD_AUX + 7) == 0xA6) {
-      ancHead = EEPROM.read(OLD_AUX + 8);
-      ancCount = EEPROM.read(OLD_AUX + 9);
-      if (ancHead >= 64) ancHead = 0;
-      if (ancCount > 64) ancCount = 0;
-    } else journalValide = false;
   }
 
   // --- 4. Anciennes MOYENNES (adresse 2740, format 32 fonctions identique) --
@@ -593,28 +562,11 @@ void migrerZonesDepuisV30() {
   if (moyenneValide) EEPROM.get(2740 + frais * TAILLE_SLOT_MOY, gardeMoy);
 
   // --- 5. Ecritures (les lectures sont terminees) ---------------------------
-  if (journalValide) {
-    // Recopie les 64 records (dst 42 o plus loin : copie avant -> sans risque)
-    for (byte i = 0; i < NB_JOURNAL_MAX; i++) {
-      JournalRecord r;
-      EEPROM.get(OLD_AUX + 10 + sizeof(JournalRecord) * i, r);
-      EEPROM.put(adresseJournal(i), r);
-    }
-    EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
-    EEPROM.update(AUX_JOURNAL_ENTETE, 0xA6);
-    EEPROM.update(AUX_JOURNAL_ENTETE + 1, ancHead);
-    EEPROM.update(AUX_JOURNAL_ENTETE + 2, ancCount);
-  }
   for (byte i = 0; i < 3; i++) {
     masqueAccueil[i] = anciensMasques[i];
     EEPROM.put(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
   }
-  if (!journalValide) {
-    EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
-    EEPROM.update(AUX_JOURNAL_ENTETE, 0xA6);
-    EEPROM.update(AUX_JOURNAL_ENTETE + 1, 0);
-    EEPROM.update(AUX_JOURNAL_ENTETE + 2, 0);
-  }
+  EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
   sauverGlobaux();       // Nouvelle adresse, 11 octets (sans masqueFonctions)
   sauverRotation();      // Nouvelle adresse, masques 32 bits
   if (moyenneValide) EEPROM.put(EEPROM_ADDR_MOY, gardeMoy);
@@ -635,6 +587,21 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 31) {
+    // Migration v31 -> v32 (v63) : nouveaux reglages sonores appendus en fin
+    // de grille + journal de bord supprime (l'AUX change d'adresse).
+    LegacyParamsV31 a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV31); }
+    basic = parametresUsine();
+    convertirParamsV31(a[1], custom[0]);
+    convertirParamsV31(a[2], custom[1]);
+    // Masques d'accueil : relus a l'ANCIENNE adresse AUX (357 sur AVR), ils
+    // seront reecrits a la nouvelle par initialiserStockageAux() du setup.
+    const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV31);
+    if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
+      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+    sauverForce();                 // Reecrit immediatement au format 32
   } else if (v == 30) {
     // Migration v30 -> v31 : reglages par profil, masques 32 bits, zones
     // recalees (le journal debordait sur GLOBAUX/ROT/MOY en v60).

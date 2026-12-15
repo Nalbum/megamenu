@@ -14,8 +14,10 @@ int8_t regJour = 14, regMois = 12, regAnnee = 26;   // Annee - 2000
 const unsigned long MS_SILENCE[] = {60000UL, 120000UL, 300000UL}; // 1/2/5 min
 
 void simulerHorloge() { // Avance l'horloge a partir de la base reglable
-  unsigned long ecoule = (millis() - startMillis) / 60000UL;
-  unsigned long total = (unsigned long)minuteBase + ecoule;
+  // v63 : les SECONDES existent (journal des alarmes horodate a h:m:s).
+  unsigned long totSec = (millis() - startMillis) / 1000UL;
+  d.seconde = totSec % 60;
+  unsigned long total = (unsigned long)minuteBase + totSec / 60;
   d.minute = total % 60;
   d.heure  = (heureBase + total / 60) % 24;
 }

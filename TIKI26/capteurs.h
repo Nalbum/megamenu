@@ -30,7 +30,7 @@ struct Donnees {
   float tAir, pAtmo, humi, tFri;                 // Meteo / ambiance (130310+)
   float eauPot, saf, gite, tang, logm, derive;   // Bateau (127505/127245...)
   float tBat, iPV, iEol, route, ventVrai;        // Energie / navigation
-  uint8_t heure, minute, jour, mois;             // Horloge
+  uint8_t heure, minute, seconde, jour, mois;    // Horloge
   uint16_t annee;
   bool moteur;
 };

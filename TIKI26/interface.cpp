@@ -1,14 +1,9 @@
 #include "interface.h"
 #include <EEPROM.h>
 #include "capteurs.h"
+#include "journal.h"
 
 // Prototypes internes (definitions plus bas dans ce fichier)
-extern const byte NB_JOURNAL_CATEGORIES;   // definis dans la section JOURNAL
-extern const byte JOURNAL_NB_OPTIONS;
-byte journalNbChamps(byte cat);
-void lireCategorieJournal(byte i, char* buf, byte n);
-void lireChampJournal(byte cat, byte ch, char* buf, byte n);
-void lireOptionJournal(byte i, char* buf, byte n);
 void dessinerBarreSeuil(int x, int y, byte ins);
 void dessinerEnteteCarte(int x, int y, byte ins);
 void dessinerCarteFond(int x, int y, byte ins);
@@ -19,7 +14,6 @@ void dessinerCelluleSecondaire(byte i);
 void dessinerCellulesRotation();
 void majValeursCellulesSecondaires();
 void dessinerIconePage(int x, int y, uint16_t c);
-void dessinerLigneJournal(byte i);
 void dessinerSyntheseAlarmes();
 void dessinerFicheAlarme();
 void dessinerMenuFond();
@@ -133,9 +127,6 @@ bool editionAlarme = false, seuilAlarmeEnEdition = false, delaiEnEdition = false
 byte alarmeInstrumentSelection = 0, alarmeChampSelection = 0, premiereLigneAlarmes = 0;
 const byte HAUT_LIGNE0 = 36;
 const byte HAUT_LIGNE = 26;
-byte journalNiveau = 0, journalSelection = 0, journalCategorie = 0;
-byte journalChamp = 0, journalOption = 0;
-char journalMessage[32] = "Aucune saisie pour le moment.";
 
 // ===========================================================================
 //  SECTION MENUS : definitions (textes en FLASH, chaines NOMMEES)
@@ -195,14 +186,24 @@ const char P_VEILLEE[] PROGMEM = "Veille";
 const char P_LEDON[]   PROGMEM = "LED allumee";
 const char P_LEDF[]    PROGMEM = "LED force";
 const char P_COUPER[]  PROGMEM = "Couper ecran";
-const char P_VC[]      PROGMEM = "Volume clic (1-10)";
-const char P_VA[]      PROGMEM = "Volume alarme (1-10)";
-const char P_SONC[]    PROGMEM = "Clic sur action";
-const char P_BCLIC[]   PROGMEM = "Duree du bip (ms)";
+// v63 : libelles du sous-menu SON, ranges par geste puis par nature.
+// Tonalite = centaines de Hz (affichee en kHz grace au diviseur NOMBRED).
+const char P_S_CD[]  PROGMEM = "Clic court : duree (ms)";
+const char P_S_CF[]  PROGMEM = "Clic court : tonalite (kHz)";
+const char P_S_CV[]  PROGMEM = "Clic court : volume (1-10)";
+const char P_S_DD[]  PROGMEM = "Double-clic : duree (ms)";
+const char P_S_DQ[]  PROGMEM = "Double-clic : tonalite (kHz)";
+const char P_S_LD[]  PROGMEM = "Clic long : duree (ms)";
+const char P_S_LQ[]  PROGMEM = "Clic long : tonalite (kHz)";
+const char P_S_AD[]  PROGMEM = "Alarme : duree (ms)";
+const char P_S_AQ[]  PROGMEM = "Alarme : tonalite (kHz)";
+const char P_S_AV[]  PROGMEM = "Alarme : volume (1-10)";
+const char P_SONC[]  PROGMEM = "Clic sonore sur action";
 const char P_REGL_E[]  PROGMEM = "Ecran";
 const char P_REGL_S[]  PROGMEM = "Son";
 const char P_REGL_H[]  PROGMEM = "Horloge";
 const char P_REGL_B[]  PROGMEM = "Bouton";
+const char P_REGL_R[]  PROGMEM = "Reset";
 const char P_AFFICH[]  PROGMEM = "Affich. accueil";
 const char P_THEME[]   PROGMEM = "Theme";
 const char P_RESET1[]  PROGMEM = "Reset memoire 1";
@@ -306,32 +307,51 @@ MENU(mEcran, TT_ECRAN,
   NOMBRE(P_LEDF,   basic.ledForce, 1, 10, 1),
   ACTION(P_COUPER, couperEcran)
 );
+// v63 : SON = tout ce qui s'entend, range par geste (clic court, double-clic,
+// clic long, alarme). Volumes mini 1 (une option dediee coupe chaque son).
+// Tous ces reglages vivent dans le profil : compatibles MEM 1/2, sauvegarde
+// differee automatique (marquerDirty est appele par le moteur de menus).
 MENU(mSon, TT_SON,
-  NOMBRE(P_VC,   basic.volumeClic,   1, 10, 1),
-  NOMBRE(P_VA,   basic.volumeAlarme, 1, 10, 1),
-  NOMBRE(P_BCLIC, basic.clicMs,      1, 60, 1),
+  NOMBRE (P_S_CD, basic.clicMs,      1, 60, 1),
+  NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
+  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 1),
+  NOMBRED(P_S_DQ, basic.dblFreq,     5, 40, 1, 10),
+  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 1),
+  NOMBRED(P_S_LQ, basic.longFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 1),
+  NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
+  NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
   BASCULE(P_SONC, basic.sonClic)
 );
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
 // vivent dans le profil : on vise basic (adresse statique, obligatoire en
 // PROGMEM) et valeurItem() rebascule tout seul vers MEM 1/2 a l'affichage.
-// v62 : sous-menus SON et BOUTON reorganises. SON = tout ce qui s'entend
-// (volumes mini 1 : pour couper un son il y a une option dediee). BOUTON =
-// les durees de comportement. La valeur du delai accueil est stockee en
-// x0,1 s (10..30) mais AFFICHEE en secondes grace au diviseur (NOMBRED).
+// v62/v63 : BOUTON = les durees de comportement des gestes (le SON a son
+// propre sous-menu). Valeurs x0,1 s stockees, AFFICHEES en secondes (divi).
 const char TT_BOUTON[] PROGMEM = "BOUTON";
-const char P_TLONG[]   PROGMEM = "Retour accueil (sec)";
+const char P_B_DC[]    PROGMEM = "Fenetre double-clic (sec)";
+const char P_TLONG[]   PROGMEM = "Clic long : retour accueil (sec)";
 MENU(mBouton, TT_BOUTON,
+  NOMBRED(P_B_DC, basic.dblFenetre, 10, 60, 1, 100),
   NOMBRED(P_TLONG, basic.tresLong, 10, 30, 1, 10)
+);
+// v63 : sous-menu RESET de la page Reglages (3 remises a zero).
+const char TT_RESET[]  PROGMEM = "RESET";
+const char P_RST1[]    PROGMEM = "Reset memoire 1";
+const char P_RST2[]    PROGMEM = "Reset memoire 2";
+const char P_RSTJ[]    PROGMEM = "Vider journal alarmes";
+MENU(mReset, TT_RESET,
+  ACTION(P_RST1, demanderReset1),
+  ACTION(P_RST2, demanderReset2),
+  ACTION(P_RSTJ, demanderResetJournal)
 );
 MENU(mReglages, TT_REGL,
   SOUS(P_REGL_E, mEcran), SOUS(P_REGL_S, mSon), SOUS(P_REGL_H, mHorloge),
-  SOUS(P_REGL_B, mBouton),
+  SOUS(P_REGL_B, mBouton), SOUS(P_REGL_R, mReset),
   ACTION(P_AFFICH, ouvrirConfigurationAccueil),
   ACTION(P_FONCT, ouvrirListeFonctions),
-  ACTION(P_THEME, changerTheme),
-  ACTION(P_RESET1, demanderReset1),
-  ACTION(P_RESET2, demanderReset2)
+  ACTION(P_THEME, changerTheme)
 );
 
 // v62 : CORRECTION MAJEURE — le tableau etait encore dans l'ANCIEN ordre des
@@ -441,8 +461,6 @@ void fermerEcrans() {
   fonPickerSelection = 0;
   fonPickerFenetre = 0;
   pageSpecialActive = false;
-  journalNiveau = 0; journalSelection = 0; journalCategorie = 0;
-  journalChamp = 0; journalOption = 0;
   alarmeMenuOuvert = false;
   editionAlarme = false;
   seuilAlarmeEnEdition = false;
@@ -465,6 +483,7 @@ void retourAccueil() {
 void couperEcran() { veilleDemandee = true; }
 void demanderReset1() { confirmation = CONF_RESET1; confirmSelection = 0; }
 void demanderReset2() { confirmation = CONF_RESET2; confirmSelection = 0; }
+void demanderResetJournal() { confirmation = CONF_RESET_J; confirmSelection = 0; }
 
 void ouvrirPopupMemoire(int ligne) {
   popupMemoire = true;
@@ -532,6 +551,7 @@ void actionClic() {
     if (confirmSelection == 1) {
       if (confirmation == CONF_RESET1) resetCustom(0);
       if (confirmation == CONF_RESET2) resetCustom(1);
+      if (confirmation == CONF_RESET_J) journalAlarmesVider();
       if (confirmation == CONF_VEILLE_OFF) { masterVeille = 0; sauverGlobaux(); }
       if (confirmation == CONF_ALARME_OFF) {
         if (modeActuel == 0) {
@@ -567,7 +587,6 @@ void actionClic() {
     page = pagePickerSelection;
     pagePicker = false;
     pageSpecialActive = false;
-    journalNiveau = 0;
     alarmeMenuOuvert = false;
     editionAlarme = false;
     seuilAlarmeEnEdition = false;
@@ -714,9 +733,8 @@ void actionClic() {
       dessinerSelectionPagePrincipale();
       return;
     }
-    if (page == PAGE_INFOS) { pageSpecialActive = true; dessinerInfos(); return; }
-    if (page == PAGE_JOURNAL) { actionJournal(); return; }
-    if (page == PAGE_ALERTES) return;          // Page de lecture : statique
+    if (page == PAGE_INFOS || page == PAGE_JOURNAL || page == PAGE_ALERTES)
+      return;                                  // Pages de lecture : statiques
     pile[0] = (const Menu*)pgm_read_word(&PAGES[page]); idx[0] = 0; profondeur = 1;
     debutFenetre[0] = 0;
     dessinerMenu();
@@ -923,29 +941,6 @@ void actionTourner(int crans) {
   }
 
   if (!profondeur) {
-    if (page == PAGE_INFOS && pageSpecialActive) return;
-    if (page == PAGE_JOURNAL && pageSpecialActive) {
-      byte ancienne = 0, actuelle = 0;
-      if (journalNiveau == 1) {
-        ancienne = journalSelection;
-        journalSelection = (journalSelection + crans + NB_JOURNAL_CATEGORIES) % NB_JOURNAL_CATEGORIES;
-        actuelle = journalSelection;
-      } else if (journalNiveau == 2) {
-        byte nb = journalNbChamps(journalCategorie);
-        ancienne = journalChamp;
-        journalChamp = (journalChamp + crans + nb) % nb;
-        actuelle = journalChamp;
-      } else if (journalNiveau == 3) {
-        ancienne = journalOption;
-        journalOption = (journalOption + crans + JOURNAL_NB_OPTIONS) % JOURNAL_NB_OPTIONS;
-        actuelle = journalOption;
-      }
-      if (ancienne != actuelle) {
-        dessinerLigneJournal(ancienne);
-        dessinerLigneJournal(actuelle);
-      }
-      return;
-    }
     int anciennePage = page;
     page = ((page + crans) % NB_PAGES + NB_PAGES) % NB_PAGES;
     if (page != anciennePage) flashBadge();   // v62 : feedback sur le badge
@@ -1706,6 +1701,69 @@ void dessinerLigneAlerte(byte code, int y) {
   tft.fillRect(12, y + 22, remplie, 5, C_ROUGE);
 }
 
+// v63 : la page ALERTES est splittee en 2 parties.
+//  PARTIE HAUTE : l'etat ACTUEL (tout va bien, ou les alarmes en cours, 3 lignes).
+//  PARTIE BASSE : le JOURNAL des 10 dernieres alarmes horodatees (journal.h),
+//  4 lignes visibles qui defilent TOUTES SEULES de 4 en 4 (comme le menu
+//  principal defile d'une page) quand il y a plus de 4 entrees.
+byte journalDebutAlertes = 0;          // 1re entree visible du journal
+unsigned long tScrollJournal = 0;      // Timer du defilement automatique
+uint16_t empreinteJournalAlertes = 0;  // Hash (nb entrees + debut) -> redessin
+
+// Une ligne du journal : "14:32:05  VENT  25,3 nd" (+ '<' si sous le seuil)
+void dessinerLigneJournalAlerte(byte i, int y) {
+  const EntreeJournal& e = journalAlarmesEntree(i);
+  tft.fillRect(6, y, 228, 15, C_PANNEAU);
+  tft.setTextSize(1);
+  char vs[10];
+  dtostrf(e.val10 / 10.0f, 1, 1, vs);
+  // Heure de declenchement
+  tft.setTextColor(C_JAUNE, C_PANNEAU);
+  tft.setCursor(10, y + 4);
+  char hs[10];
+  snprintf(hs, sizeof(hs), "%02d:%02d:%02d", e.heure, e.minute, e.seconde);
+  tft.print(hs);
+  // Nom de la fonction
+  char nom[12];
+  if (e.fon >= 0 && e.fon < (int)NB_FONCTIONS) lireNomInstrument((byte)e.fon, nom, sizeof(nom));
+  else snprintf(nom, sizeof(nom), "CALE");
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(72, y + 4);
+  tft.print(nom);
+  // Valeur au declenchement + sens (par rapport au seuil programme)
+  char un[6];
+  if (e.fon >= 0 && e.fon < (int)NB_FONCTIONS) lireUniteInstrument((byte)e.fon, un, sizeof(un));
+  else un[0] = 0;
+  tft.setTextColor(e.sousSeuil ? C_BLEU : C_ROUGE, C_PANNEAU);
+  tft.setCursor(150, y + 4);
+  tft.print(vs); tft.print(un);
+  tft.print(e.sousSeuil ? '<' : '>');
+}
+
+// Titre + les 4 lignes de journal visibles
+void dessinerZoneJournalAlertes() {
+  byte nb = journalAlarmesNombre();
+  tft.fillRect(0, 150, 240, 70, C_NUIT);
+  tft.setTextSize(1);
+  tft.setTextColor(C_MENTHE, C_NUIT);
+  tft.setCursor(10, 152);
+  tft.print(F("JOURNAL : "));
+  tft.print(nb);
+  tft.print(F(" ALARME(S) HORODATEE(S)"));
+  tft.drawFastHLine(6, 160, 228, C_LIGNE);
+  if (nb == 0) {
+    tft.setTextColor(C_GRIS, C_NUIT);
+    tft.setCursor(10, 168);
+    tft.print(F("(vide)"));
+    return;
+  }
+  byte visibles = min(nb, (byte)4);
+  for (byte k = 0; k < visibles; k++) {
+    byte idx = (journalDebutAlertes + k) % nb;
+    dessinerLigneJournalAlerte(idx, 164 + k * 14);
+  }
+}
+
 void dessinerPageAlertes() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
@@ -1716,48 +1774,58 @@ void dessinerPageAlertes() {
   dessinerCompteurPageAlertes(nb);
   empreinteCompteurAlertes = (uint16_t)(nb * 31 + 11);
   if (nb == 0) {
-    for (byte r = 0; r < 5; r++) tft.drawCircle(120, 118, 30 + r, C_VERT);
-    tft.drawLine(104, 118, 114, 132, C_VERT);
-    tft.drawLine(105, 117, 115, 131, C_VERT);
-    tft.drawLine(114, 132, 138, 100, C_VERT);
-    tft.drawLine(115, 131, 139, 99, C_VERT);
+    for (byte r = 0; r < 4; r++) tft.drawCircle(42, 96, 22 + r, C_VERT);
+    tft.drawLine(32, 96, 38, 104, C_VERT);
+    tft.drawLine(33, 95, 39, 103, C_VERT);
+    tft.drawLine(38, 104, 54, 82, C_VERT);
     tft.setTextSize(2);
     tft.setTextColor(C_VERT, C_NUIT);
-    tft.setCursor(63, 168);
+    tft.setCursor(76, 88);
     tft.print(F("TOUT VA BIEN"));
-    tft.setTextSize(1);
-    tft.setTextColor(C_MENTHE, C_NUIT);
-    tft.setCursor(58, 190);
-    tft.print(F("AUCUNE ALARME EN COURS"));
     memset(empreintesAlertes, 0, sizeof(empreintesAlertes));
   } else {
-    byte affichees = min(nb, (byte)5);
+    byte affichees = min(nb, (byte)3);
     for (byte k = 0; k < affichees; k++) {
       dessinerLigneAlerte(liste[k], 54 + k * 32);
       empreintesAlertes[k] = hashLigneAlerte(liste[k]);
     }
-    if (nb > 5) {
+    if (nb > 3) {
       tft.setTextSize(1);
       tft.setTextColor(C_ROUGE, C_NUIT);
-      tft.setCursor(12, 216);
-      tft.print(F("+")); tft.print(nb - 5); tft.print(F(" AUTRE(S)"));
+      tft.setCursor(12, 142);
+      tft.print(F("+")); tft.print(nb - 3); tft.print(F(" AUTRE(S) EN COURS"));
     }
   }
-  dessinerAide(F("Tourner: pages | 2xCLIC: alertes | CLIC LONG: accueil"));
+  journalDebutAlertes = 0;
+  tScrollJournal = millis();
+  empreinteJournalAlertes = 0xFFFF;      // Force le dessin de la zone journal
+  majPageAlertes();
+  dessinerAide(F("Tourner: pages | CLIC LONG: accueil"));
 }
 
 void majPageAlertes() {
   byte liste[33];
   byte nb = alertesListe(liste);
   majCompteurPageAlertes();
-  byte affichees = min(nb, (byte)5);
-  for (byte k = 0; k < 5; k++) {
+  byte affichees = min(nb, (byte)3);
+  for (byte k = 0; k < 3; k++) {
     if (k >= affichees) { empreintesAlertes[k] = 0; continue; }
     uint16_t h = hashLigneAlerte(liste[k]);
     if (h != empreintesAlertes[k]) {
       empreintesAlertes[k] = h;
       dessinerLigneAlerte(liste[k], 54 + k * 32);
     }
+  }
+  // --- Journal : defilement auto 4 par 4 + redessin si changement ---------
+  byte nbj = journalAlarmesNombre();
+  if (nbj > 4 && millis() - tScrollJournal > 4000) {
+    tScrollJournal = millis();
+    journalDebutAlertes = (journalDebutAlertes + 4) % nbj;
+  }
+  uint16_t h = (uint16_t)(nbj * 31 + journalDebutAlertes * 7 + 3);
+  if (h != empreinteJournalAlertes) {
+    empreinteJournalAlertes = h;
+    dessinerZoneJournalAlertes();
   }
 }
 // ===========================================================================
@@ -2132,6 +2200,7 @@ void dessinerConfirmation() {
   tft.setTextColor(C_BLANC, C_PANNEAU);
   if      (confirmation == CONF_RESET1)     { tft.setCursor(29, 88); tft.print(F("Reset memoire 1")); }
   else if (confirmation == CONF_RESET2)     { tft.setCursor(29, 88); tft.print(F("Reset memoire 2")); }
+  else if (confirmation == CONF_RESET_J)    { tft.setCursor(29, 88); tft.print(F("Vider journal ?")); }
   else if (confirmation == CONF_VEILLE_OFF) { tft.setCursor(34, 88); tft.print(F("Couper veille")); }
   else if (confirmation == CONF_ALARME_OFF) { tft.setCursor(14, 88); tft.print(F("Desactiver l'alarme")); }
   else if (confirmation == CONF_ALARME_ON)  { tft.setCursor(18, 88); tft.print(F("Activer l'alarme")); }
@@ -2361,177 +2430,20 @@ void dessinerInfos() {
 }
 
 // ===========================================================================
-//  SECTION PAGE JOURNAL : textes (famille 3 -> interface), points (memoire)
+//  SECTION PAGE JOURNAL DE BORD (v63) : VIDE pour le moment.
+//  L'ancien journal de bord (categories, champs, saisies, 64 records EEPROM)
+//  est entierement supprime. La page recevra plus tard une nouvelle
+//  interface dediee (journal.h accueille deja le journal des alarmes).
 // ===========================================================================
-const char JC_DEP[]   PROGMEM = "Depart";
-const char JC_ARR[]   PROGMEM = "Arrivee";
-const char JC_EQ[]    PROGMEM = "Equipage";
-const char JC_AD[]    PROGMEM = "Au depart";
-const char JC_BAT[]   PROGMEM = "Batteries";
-const char JC_MET[]   PROGMEM = "Meteo";
-const char JC_NAVR[]  PROGMEM = "Releves navigation";
-const char JC_DATE[]  PROGMEM = "Date";
-const char JC_HEURE[] PROGMEM = "Heure";
-const char JC_POS[]   PROGMEM = "Position GPS";
-const char JC_NOMS[]  PROGMEM = "Noms";
-const char JC_INIT[]  PROGMEM = "Initiales";
-const char JC_ROLE[]  PROGMEM = "Role";
-const char JC_CARB[]  PROGMEM = "Carburant";
-const char JC_HMOT[]  PROGMEM = "Heures moteur";
-const char JC_EAUJ[]  PROGMEM = "Eau";
-const char JC_LOCH[]  PROGMEM = "Loch";
-const char JC_MATIN[] PROGMEM = "Matin";
-const char JC_AM[]    PROGMEM = "Apres-midi";
-const char JC_VENTJ[] PROGMEM = "Vent";
-const char JC_CIEL[]  PROGMEM = "Ciel / Mer";
-const char JC_ALLUR[] PROGMEM = "Allure";
-const char JC_CAPG[]  PROGMEM = "Cap GPS";
-const char JC_CAPC[]  PROGMEM = "Cap compas";
-const char JC_VF[]    PROGMEM = "Vf";
-const char JC_VS[]    PROGMEM = "Vs";
-const char JC_MER[]   PROGMEM = "Mer";
-const char JC_BARO[]  PROGMEM = "Barometre";
-const char JC_COORD[] PROGMEM = "Coordonnees GPS";
-const char JO_SAISIR[] PROGMEM = "Saisir manuellement";
-const char JO_NOW[]    PROGMEM = "NOW / valeur actuelle";
-const char JO_EFF[]    PROGMEM = "Effacer cette valeur";
-const char JO_RET[]    PROGMEM = "< Retour";
-
-const byte NB_JOURNAL_CATEGORIES = 7;
-const char* const JOURNAL_CATEGORIES[NB_JOURNAL_CATEGORIES] PROGMEM = {
-  JC_DEP, JC_ARR, JC_EQ, JC_AD, JC_BAT, JC_MET, JC_NAVR
-};
-const uint8_t JOURNAL_NB_CHAMPS[NB_JOURNAL_CATEGORIES] PROGMEM = {3, 3, 3, 2, 2, 4, 10};
-const char* const JOURNAL_CHAMPS[NB_JOURNAL_CATEGORIES][10] PROGMEM = {
-  {JC_DATE, JC_HEURE, JC_POS, 0, 0, 0, 0, 0, 0, 0},
-  {JC_DATE, JC_HEURE, JC_POS, 0, 0, 0, 0, 0, 0, 0},
-  {JC_NOMS, JC_INIT, JC_ROLE, 0, 0, 0, 0, 0, 0, 0},
-  {JC_CARB, JC_HMOT, 0, 0, 0, 0, 0, 0, 0, 0},
-  {JC_EAUJ, JC_LOCH, 0, 0, 0, 0, 0, 0, 0, 0},
-  {JC_MATIN, JC_AM, JC_VENTJ, JC_CIEL, 0, 0, 0, 0, 0, 0},
-  {JC_HEURE, JC_ALLUR, JC_CAPG, JC_CAPC, JC_VF, JC_VS, JC_MER, JC_VENTJ, JC_BARO, JC_COORD}
-};
-const byte JOURNAL_NB_OPTIONS = 4;
-const char* const JOURNAL_OPTIONS[JOURNAL_NB_OPTIONS] PROGMEM = {
-  JO_SAISIR, JO_NOW, JO_EFF, JO_RET
-};
-
-byte journalNbChamps(byte cat) { return pgm_read_byte(&JOURNAL_NB_CHAMPS[cat]); }
-
-void lireCategorieJournal(byte i, char* buf, byte n) { lireTextePGM(JOURNAL_CATEGORIES, i, buf, n); }
-void lireChampJournal(byte cat, byte ch, char* buf, byte n) {
-  strncpy_P(buf, (const char*)pgm_read_word(&JOURNAL_CHAMPS[cat][ch]), n - 1);
-  buf[n - 1] = 0;
-}
-void lireOptionJournal(byte i, char* buf, byte n) { lireTextePGM(JOURNAL_OPTIONS, i, buf, n); }
-
-void dessinerLigneJournal(byte i) {
-  if (!pageSpecialActive) return;
-  char texte[24];
-  int y = 0, sel = -1;
-  if (journalNiveau == 1 && i < NB_JOURNAL_CATEGORIES) {
-    lireCategorieJournal(i, texte, sizeof(texte));
-    y = 61 + i * 22;  sel = journalSelection;
-  } else if (journalNiveau == 2 && i < journalNbChamps(journalCategorie)) {
-    lireChampJournal(journalCategorie, i, texte, sizeof(texte));
-    y = 61 + i * 22;  sel = journalChamp;
-  } else if (journalNiveau == 3 && i < JOURNAL_NB_OPTIONS) {
-    lireOptionJournal(i, texte, sizeof(texte));
-    y = 68 + i * 31;  sel = journalOption;
-  } else return;
-  bool pointee = (i == sel);
-  ligneStandard(7, y, 226, journalNiveau == 3 ? 26 : 19, texte, pointee, pointee);
-}
-
 void dessinerJournal() {
   tft.setFont(NULL);
-  if (!pageSpecialActive) {
-    dessinerBandeau(TT_JOURNAL, dessinerIconeJournal, C_MENTHE);
-    tft.setTextSize(1);
-    tft.setTextColor(C_MENTHE, C_NUIT);
-    tft.setCursor(9, 43);
-    tft.print(F("Journal de navigation"));
-    tft.fillRoundRect(9, 78, 222, 82, 8, C_PANNEAU);
-    tft.setTextColor(C_BLANC, C_PANNEAU);
-    tft.setCursor(24, 101);
-    tft.print(F("Ouvrir le journal de bord"));
-    tft.setTextColor(C_MENTHE, C_PANNEAU);
-    tft.setCursor(24, 124);
-    tft.print(F("Clic pour entrer dans le menu"));
-    dessinerAide(F("Tourner : pages | Clic : ouvrir"));
-    return;
-  }
   tft.fillScreen(C_NUIT);
   dessinerBandeau(TT_JOURNAL, dessinerIconeJournal, C_MENTHE);
   tft.setTextSize(1);
-  tft.setTextColor(C_MENTHE, C_NUIT);
-  tft.setCursor(9, 43);
-  if (journalNiveau == 1) {
-    tft.print(F("Selectionner une rubrique"));
-  } else if (journalNiveau == 2) {
-    char tb[24];
-    lireCategorieJournal(journalCategorie, tb, sizeof(tb));
-    tft.print(tb);
-  } else {
-    char tb[24];
-    lireChampJournal(journalCategorie, journalChamp, tb, sizeof(tb));
-    tft.print(tb);
-  }
-  if (journalNiveau == 1) {
-    for (byte i = 0; i < NB_JOURNAL_CATEGORIES; i++) dessinerLigneJournal(i);
-    dessinerAide(F("Tourner : rubrique | Clic : ouvrir"));
-  } else if (journalNiveau == 2) {
-    for (byte i = 0; i < journalNbChamps(journalCategorie); i++) dessinerLigneJournal(i);
-    dessinerAide(F("Tourner : champ | Clic : options"));
-  } else {
-    for (byte i = 0; i < JOURNAL_NB_OPTIONS; i++) dessinerLigneJournal(i);
-    tft.setTextColor(C_GRIS, C_NUIT);
-    tft.setCursor(8, 218); tft.print(journalMessage);
-    tft.setCursor(8, 232); tft.print(F("Clic : valider | Appui long : accueil"));
-  }
-}
-
-void actionJournal() {
-  if (!pageSpecialActive) {
-    pageSpecialActive = true;
-    journalNiveau = 1;
-    journalSelection = 0;
-    dessinerJournal();
-    return;
-  }
-  if (journalNiveau == 1) {
-    journalCategorie = journalSelection;
-    journalChamp = 0;
-    journalNiveau = 2;
-    dessinerJournal();
-    return;
-  }
-  if (journalNiveau == 2) {
-    journalNiveau = 3;
-    journalOption = 0;
-    dessinerJournal();
-    return;
-  }
-  if (journalOption == 0) {
-    snprintf(journalMessage, sizeof(journalMessage), "Saisie manuelle a configurer");
-  } else if (journalOption == 1) {
-    if (journalCategorie == 0 || journalCategorie == 1) {
-      if (journalChamp == 1)
-        snprintf(journalMessage, sizeof(journalMessage), "Heure actuelle : %02d:%02d", d.heure, d.minute);
-      else if (journalChamp == 0)
-        snprintf(journalMessage, sizeof(journalMessage), "Date actuelle : %02d/%02d/%04d", d.jour, d.mois, d.annee);
-      else
-        snprintf(journalMessage, sizeof(journalMessage), "Position GPS actuelle");
-    } else {
-      snprintf(journalMessage, sizeof(journalMessage), "Lecture actuelle indisponible");
-    }
-  } else if (journalOption == 2) {
-    snprintf(journalMessage, sizeof(journalMessage), "Valeur effacee");
-  } else {
-    journalNiveau = 2;
-  }
-  if (journalOption != 3) journalNiveau = 3;
-  dessinerJournal();
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(60, 116);
+  tft.print(F("PAGE EN PREPARATION"));
+  dessinerAide(F("Tourner: pages | CLIC LONG: accueil"));
 }
 
 // ===========================================================================

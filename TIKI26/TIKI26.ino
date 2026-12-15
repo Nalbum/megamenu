@@ -1,10 +1,11 @@
 // ============================================================================
-//  TIKI 26 - TABLEAU DE BORD - VERSION 61 (4 blocs)
+//  TIKI 26 - TABLEAU DE BORD - VERSION 63 (5 blocs)
 //
 //  BLOCS : TIKI26.ino  = materiel physique + orchestration (CE fichier)
 //          interface.* = menus + navigation + tout l'affichage
 //          capteurs.*  = donnees vivantes : mesures, moyennes, alarmes
-//          memoire.*   = donnees gravees : EEPROM, profils, journal, instantanes
+//          memoire.*   = donnees gravees : EEPROM, profils, instantanes
+//          journal.*   = journal des alarmes horodate (RAM, 10 entrees)
 //
 //  REGLES D'OR :
 //   - seul memoire touche a l'EEPROM ;
@@ -18,6 +19,7 @@
 #include "capteurs.h"
 #include "memoire.h"
 #include "interface.h"
+#include "journal.h"
 
 // ============================================================================
 //  MATERIEL PHYSIQUE : encodeur, bouton, buzzer, LED, relais, cales
@@ -123,14 +125,18 @@ int lireCrans() {
   return c;
 }
 
-#define FENETRE_DOUBLE_CLIC 350UL  // v62 : ecart max (ms) entre 2 clics = double-clic
+#define FENETRE_DOUBLE_CLIC_MIN 100UL  // v63 : garde-fous de la fenetre reglable
+#define FENETRE_DOUBLE_CLIC_MAX 600UL
 
 int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
                      // 2=double-clic  3=appui tres long SANS relachement
-  // v62 : le mi-long est SUPPRIME. Un double-clic (2 clics rapides a moins de
-  // FENETRE_DOUBLE_CLIC ms d'ecart) declenche l'ancienne action du mi-long.
-  // Un clic simple n'est confirme qu'APRES la fenetre de 350 ms sans 2e clic.
-  unsigned long seuilTresLong = (unsigned long)constrain(courant->tresLong, 10, 90) * 100UL;
+  // v62 : le mi-long est SUPPRIME. Un double-clic (2 clics rapides rapproches)
+  // declenche l'ancienne action du mi-long. v63 : la fenetre est REGLABLE
+  // (Reglages -> Bouton -> "Fenetre double-clic (sec)"), en x10 ms.
+  unsigned long seuilTresLong = (unsigned long)constrain(courant->tresLong, 10, 30) * 100UL;
+  unsigned long fenetre = (unsigned long)constrain(courant->dblFenetre, 10, 60) * 10UL;
+  if (fenetre < FENETRE_DOUBLE_CLIC_MIN) fenetre = FENETRE_DOUBLE_CLIC_MIN;
+  if (fenetre > FENETRE_DOUBLE_CLIC_MAX) fenetre = FENETRE_DOUBLE_CLIC_MAX;
   static bool brut = HIGH, stable = HIGH, tresFait = false;
   static unsigned long tCh = 0, tApp = 0;
   static byte clics = 0;                 // Clics courts en attente de confirmation
@@ -151,7 +157,7 @@ int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
     clics = 0;
     return 3;                       // Tres long : declenche SANS relachement
   }
-  if (clics == 1 && stable == HIGH && millis() - tRelache > FENETRE_DOUBLE_CLIC) {
+  if (clics == 1 && stable == HIGH && millis() - tRelache > fenetre) {
     clics = 0;                      // Fenetre ecoulee sans 2e clic : clic simple
     return 1;
   }
@@ -225,7 +231,7 @@ void setup() {
 //  LOOP
 // ============================================================================
 void loop() {
-  static unsigned long tMaj = 0, tAlarme = 0, tGeste = 0, tJournalAuto = 0;
+  static unsigned long tMaj = 0, tAlarme = 0, tGeste = 0;
   static unsigned long tInstantane = 0;   // NOUVEAU : timer des instantanes
   static bool popupEtaitVisible = false;
 
@@ -243,11 +249,6 @@ void loop() {
     memoireInstantaneMoyennes();
   }
 
-  if (millis() - tJournalAuto >= INTERVALLE_JOURNAL_AUTO) {
-    tJournalAuto = millis();
-    if (d.vitesse > 0.5f) ajouterPointJournal(2);
-  }
-
   caleBab = digitalRead(CALE_BAB) == LOW;
   caleTri = digitalRead(CALE_TRI) == LOW;
   calculerRelaisFinaux();
@@ -263,7 +264,7 @@ void loop() {
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
       // C'est desormais le SEUL moyen de couper le son d'alarme.
       ecranNoir = false;
-      bip(150, max(courant->volumeAlarme, 6), 900); // Bip grave de confirmation
+      bip(courant->longDuree, max(courant->volumeAlarme, 6), courant->longFreq * 100); // v63 : reglable
       fermerEcrans();
       if (causeAlarme()) {
         silenceAlarmeJusquaNouvelle = true;         // Silence (pas un basculement)
@@ -280,7 +281,7 @@ void loop() {
     } else if (btn == 2) {                          // DOUBLE-CLIC
       // v62 : remonte TOUJOURS d'un seul cran. Depuis le haut d'une page
       // principale (profondeur 0), va a la page ALERTES EN COURS.
-      bip(max(courant->clicMs * 3, 30), max(courant->volumeClic, 2), 1500);
+      bip(courant->dblDuree, courant->volumeClic, courant->dblFreq * 100);  // v63 : reglable
       if (profondeur > 1) {
         profondeur--;                               // Menus : retour au niveau
         dessinerMenu();
@@ -300,7 +301,7 @@ void loop() {
       else if (cr) actionTourner(cr);
       // v61 : clic bref et REGLABLE (duree en ms dans le profil)
       if (courant->sonClic && !causeAlarme())
-        bip(courant->clicMs, courant->volumeClic, 2000);
+        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100); // v63 : reglable
     }
   }
 
@@ -320,8 +321,16 @@ void loop() {
     finSilenceAlarme = 0;
     alarmeAcquitee = false;
     alerteRecente = 0;
-    for (byte i = 0; i < NB_FONCTIONS; i++)
-      if (nouvellesAlarmes & (1UL << i)) { alerteRecente = i + 1; break; }
+    for (byte i = 0; i < NB_FONCTIONS; i++) {
+      if (nouvellesAlarmes & (1UL << i)) {
+        if (!alerteRecente) alerteRecente = i + 1;
+        // v63 : chaque nouvelle alarme est HORODATEE dans le journal
+        // (h:m:s du declenchement + valeur + sens du seuil), 10 max.
+        journalAlarmesAjouter((int8_t)i,
+                              (courant->seuilBasMasque & (1UL << i)) != 0,
+                              valeurInstrument(i));
+      }
+    }
   }
   if (silenceAlarmeJusquaNouvelle && !masqueAlarmeActuel) {
     silenceAlarmeJusquaNouvelle = false;
@@ -372,7 +381,7 @@ void loop() {
       && !alarmeAcquitee && millis() - tAlarme > 900) {
     tAlarme = tGeste = millis();
     ecranNoir = false;
-    bip(240, max(courant->volumeAlarme, 6), 1800);
+    bip(courant->alrmDuree, max(courant->volumeAlarme, 6), courant->alrmFreq * 100); // v63 : reglable
   }
 
   // Veille automatique : retroeclairage seulement, le fond continue de tourner

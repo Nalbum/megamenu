@@ -112,7 +112,7 @@ byte fonctionVisible(byte k);         // Index reel du k-ieme instrument actif
 enum { PAGE_ALARMES = 0, PAGE_ALERTES, PAGE_ACCUEIL, PAGE_MODE, PAGE_INSTR,
        PAGE_INFOS, PAGE_JOURNAL, PAGE_REGLAGES };
 
-enum ConfirmType { CONF_NONE, CONF_RESET1, CONF_RESET2, CONF_VEILLE_OFF, CONF_ALARME_OFF, CONF_ALARME_ON };
+enum ConfirmType { CONF_NONE, CONF_RESET1, CONF_RESET2, CONF_RESET_J, CONF_VEILLE_OFF, CONF_ALARME_OFF, CONF_ALARME_ON };
 extern ConfirmType confirmation;
 extern int confirmSelection;
 enum PendingKind { PENDING_AUCUN, PENDING_RECLIC, PENDING_SON_ALARME };
@@ -146,8 +146,6 @@ extern const byte HAUT_LIGNE0, HAUT_LIGNE;
 byte nbLignesAlarmes();                   // Liste d'alarmes : lignes dynamiques
 byte fonctionDeLigneAlarme(byte ligne);   // Ligne -> index reel de fonction
 byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente)
-extern byte journalNiveau, journalSelection, journalCategorie, journalChamp, journalOption;
-extern char journalMessage[32];
 
 // ---- NAVIGATION --------------------------------------------------------------
 void fermerEcrans();
@@ -163,11 +161,11 @@ void ouvrirListeFonctions();
 void dessinerListeFonctions();
 void demanderReset1();
 void demanderReset2();
+void demanderResetJournal();   // v63 : vide le journal des alarmes (confirmation)
 bool modificationVerrouillee(const Item& it, int8_t* val);
 void chargerInstrumentsAccueil();
 void actionClic();
 void actionTourner(int crans);
-void actionJournal();
 
 // ---- DESSIN : primitives + popups -------------------------------------------
 void dessinerAide(const __FlashStringHelper* texte);
