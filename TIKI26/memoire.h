@@ -73,10 +73,8 @@ struct Params {
 // sizeof, donc justes dans les deux cas.
 #if defined(__AVR__)
 static_assert(sizeof(Params) == 117, "Layout EEPROM v31 attendu (AVR) : 117 octets");
-static_assert(sizeof(LegacyParamsV30) == 110, "Grille v30 attendue (AVR) : 110 octets");
 #else
 static_assert(sizeof(Params) == 124, "Layout EEPROM v31 attendu (PC) : 124 octets");
-static_assert(sizeof(LegacyParamsV30) == 116, "Grille v30 attendue (PC) : 116 octets");
 #endif
 
 // Anciens formats EEPROM (uniquement pour les migrations).
@@ -113,7 +111,12 @@ struct LegacyParamsV30 {
   uint32_t alarmesMasque, seuilBasMasque;
   int8_t delaiSilence;
 };
-// (assertions de taille : voir le bloc conditionnel apres struct Params)
+// (assertion de taille : voir le bloc conditionnel apres struct Params)
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV30) == 110, "Grille v30 attendue (AVR) : 110 octets");
+#else
+static_assert(sizeof(LegacyParamsV30) == 116, "Grille v30 attendue (PC) : 116 octets");
+#endif
 
 extern Params basic;       // BASIC : toujours reecrite a l'usine
 extern Params custom[2];   // MEM 1 et MEM 2 (autonomes)
