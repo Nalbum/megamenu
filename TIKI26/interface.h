@@ -174,6 +174,8 @@ void dessinerVague(int y, uint16_t couleur);
 void dessinerLogoTiki(int x, int y);
 void dessinerTexteDefilant(int x, int y, byte largeurMax, const char* texte,
                            uint16_t coul, uint16_t fond);
+void dessinerTitreDefilant(int x, int y, byte largeurMax, const char* texte,
+                           uint16_t coul, uint16_t fond);
 void dessinerIconeAlarme(int x, int y, uint16_t c);
 void dessinerIconeMode(int x, int y, uint16_t c);
 void dessinerIconeGauge(int x, int y, uint16_t c);

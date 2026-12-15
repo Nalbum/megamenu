@@ -260,7 +260,7 @@ const char* const NOM_PERIODES_GRAPPE[] PROGMEM = {T_5S, T_12S, T_20S};
 const char* const NOMS_PAGES[]          PROGMEM = {T_PALARM, T_PALERTES, T_PACCUEIL, T_PMODE, T_PINSTR, T_PINFOS, T_PJOURNAL, T_PREGL};
 
 MENU(mVeille, TT_VEILLE,
-  CHOIX(P_POMPE, courant->modePompe, NOM_POMPE),
+  CHOIX(P_POMPE, basic.modePompe, NOM_POMPE),
   REL(P_VBAB, R_VBAB),
   REL(P_VTRI, R_VTRI)
 );
@@ -270,7 +270,7 @@ MENU(mNav, TT_NAV,
   REL(P_SONDES, R_SONDES), REL(P_TAC, R_TAC)
 );
 MENU(mConfort, TT_CONF,
-  CHOIX(P_ECL, courant->eclairage, NOM_ECL),
+  CHOIX(P_ECL, basic.eclairage, NOM_ECL),
   REL(P_FROID, R_FROID), REL(P_EAU, R_EAU), REL(P_SONR, R_SON),
   REL(P_LUM1, R_LUM1), REL(P_LUM2, R_LUM2), REL(P_USB1, R_USB1),
   REL(P_USB2, R_USB2), REL(P_V1, R_V1), REL(P_V2, R_V2)
@@ -299,27 +299,28 @@ MENU(mHorloge, TT_HORLOGE,
   NOMBRE(P_ANNEE,   regAnnee,  0, 99, 1)
 );
 MENU(mEcran, TT_ECRAN,
-  NOMBRE(P_LUMIERE, courant->lumiere, 1, 10, 1),
-  CHOIX(P_VEILLEE,  courant->veille,  NOM_VEILLE),
-  BASCULE(P_LEDON, courant->ledOn),
-  NOMBRE(P_LEDF,   courant->ledForce, 1, 10, 1),
+  NOMBRE(P_LUMIERE, basic.lumiere, 1, 10, 1),
+  CHOIX(P_VEILLEE,  basic.veille,  NOM_VEILLE),
+  BASCULE(P_LEDON, basic.ledOn),
+  NOMBRE(P_LEDF,   basic.ledForce, 1, 10, 1),
   ACTION(P_COUPER, couperEcran)
 );
 MENU(mSon, TT_SON,
-  NOMBRE(P_VC,   courant->volumeClic,   0, 10, 1),
-  NOMBRE(P_VA,   courant->volumeAlarme, 0, 10, 1),
-  BASCULE(P_SONC, courant->sonClic)
+  NOMBRE(P_VC,   basic.volumeClic,   0, 10, 1),
+  NOMBRE(P_VA,   basic.volumeAlarme, 0, 10, 1),
+  BASCULE(P_SONC, basic.sonClic)
 );
 // NOUVEAU v61 : durees reglables du bouton et du clic sonore. Les valeurs
-// vivent dans le profil (MEM 1/2 modifiables ; Basic reste a l'usine).
+// vivent dans le profil : on vise basic (adresse statique, obligatoire en
+// PROGMEM) et valeurItem() rebascule tout seul vers MEM 1/2 a l'affichage.
 const char TT_BOUTON[] PROGMEM = "BOUTON";
 const char P_BCLIC[]   PROGMEM = "Son clic (ms)";
 const char P_MLONG[]   PROGMEM = "Mi-long (x0,1s)";
 const char P_TLONG[]   PROGMEM = "Accueil (x0,1s)";
 MENU(mBouton, TT_BOUTON,
-  NOMBRE(P_BCLIC, courant->clicMs,   1, 60, 1),
-  NOMBRE(P_MLONG, courant->miLong,   5, 50, 1),
-  NOMBRE(P_TLONG, courant->tresLong, 10, 90, 1)
+  NOMBRE(P_BCLIC, basic.clicMs,   1, 60, 1),
+  NOMBRE(P_MLONG, basic.miLong,   5, 50, 1),
+  NOMBRE(P_TLONG, basic.tresLong, 10, 90, 1)
 );
 MENU(mReglages, TT_REGL,
   SOUS(P_REGL_E, mEcran), SOUS(P_REGL_S, mSon), SOUS(P_REGL_H, mHorloge),
@@ -1081,11 +1082,38 @@ void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint1
   tft.fillRect(0, 0, 240, 36, C_PANNEAU);
   tft.fillRect(0, 35, 240, 2, C_TURQ);
   if (icone) icone(30, 4, coulIcone);   // v61 : decalé, le badge page est a gauche
-  tft.setTextSize(2);
-  tft.setTextColor(C_BLANC, C_PANNEAU);
-  tft.setCursor(62, 10);
-  tft.print(tb);
+  // v61b : le titre DEFILE entre le logo et le signal d'alarme (plus de
+  // superposition avec le triangle et le badge memoire a droite).
+  dessinerTitreDefilant(62, 10, 120, tb, C_BLANC, C_PANNEAU);
   dessinerBadgeMemoire();
+}
+
+// Titre de bandeau en taille 2 : meme logique que dessinerTexteDefilant mais
+// avec des caracteres de 12 px. Zone : de x jusqu'a x+largeurMax.
+void dessinerTitreDefilant(int x, int y, byte largeurMax, const char* texte,
+                           uint16_t coul, uint16_t fond) {
+  tft.setTextSize(2);
+  tft.setTextColor(coul, fond);
+  int longueur = (int)strlen(texte);
+  int largeurTexte = longueur * 12;
+  if (largeurTexte <= (int)largeurMax) {
+    tft.setCursor(x, y);
+    tft.print(texte);
+    return;
+  }
+  tft.fillRect(x, y - 2, largeurMax, 18, fond);
+  int total = largeurTexte + largeurMax;
+  int offset = (int)((millis() / 90) % (unsigned long)total);
+  int fin = x + (int)largeurMax;
+  for (int passage = 0; passage < 2; passage++) {
+    int base = (passage == 0) ? x - offset : x - offset + total;
+    for (int c = 0; c < longueur; c++) {
+      int cx = base + c * 12;
+      if (cx + 12 <= x || cx >= fin) continue;
+      tft.setCursor(cx, y);
+      tft.print(texte[c]);
+    }
+  }
 }
 
 void dessinerVague(int y, uint16_t couleur) {
@@ -2578,6 +2606,23 @@ void majTextesDefilants() {
   if (page == PAGE_ALERTES && !profondeur) return;
   if (popupAlarmeVisible()) return;
   appliquerPaletteActive();
+
+  // v61b : le titre du bandeau DEFILE (rafraichi toutes les 200 ms) sur les
+  // pages a entete, pour ne plus jamais chevaucher triangle ni badge.
+  bool pageBandeau = profondeur || page == PAGE_ALARMES || page == PAGE_INFOS
+                     || page == PAGE_JOURNAL
+                     || (page != PAGE_ACCUEIL && (const Menu*)pgm_read_word(&PAGES[page]) != 0);
+  if (pageBandeau) {
+    const char* tPtr;
+    if (page == PAGE_ALARMES && !profondeur)      tPtr = TT_ALARMES;
+    else if (page == PAGE_INFOS && !profondeur)   tPtr = TT_INFOS;
+    else if (page == PAGE_JOURNAL && !profondeur) tPtr = TT_JOURNAL;
+    else tPtr = (const char*)pgm_read_word(&menuActuel()->titre);
+    char tb[18];
+    strncpy_P(tb, tPtr, sizeof(tb) - 1);
+    tb[sizeof(tb) - 1] = 0;
+    dessinerTitreDefilant(62, 10, 120, tb, C_BLANC, C_PANNEAU);
+  }
 
   if (!profondeur && page == PAGE_ACCUEIL) {
     if (alerteNonAffichee()) return;
