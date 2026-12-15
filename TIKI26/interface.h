@@ -44,6 +44,8 @@ void changerTheme();
 // ---- MOTEUR DE MENUS -------------------------------------------------------
 enum Type { T_SOUS, T_BASCULE, T_NOMBRE, T_INFO, T_ACTION, T_CHOIX };
 
+struct Menu;                 // Declaration anticipee : Item pointe vers Menu
+
 struct Item {
   Type type;                  // 1er champ : ordre impose aux macros
   const char* nom;
