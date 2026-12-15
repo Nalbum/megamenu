@@ -149,8 +149,11 @@ byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente
 
 // ---- NAVIGATION --------------------------------------------------------------
 void fermerEcrans();
+void bip(int ms, int vol, int freq);      // Buzzer (implementation dans le .ino)
+void apercuSon(int8_t* val);              // v63 : ecoute immediate d'un reglage son
 void flashBadge();                        // v62 : feedback visuel sur le badge page
 extern unsigned long tFlashBadge;
+extern bool boutonPresse;                 // v63 : bouton physique maintenu (blink badge)
 void retourAccueil();
 void couperEcran();
 void ouvrirPopupMemoire(int ligne);

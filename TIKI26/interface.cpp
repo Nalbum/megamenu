@@ -546,6 +546,21 @@ void chargerInstrumentsAccueil() {
 }
 
 // ---- Le grand routeur des clics ----
+
+// v63 : APERCU SONORE. Pendant qu'on regle un parametre du son (duree,
+// tonalite, volume), on rejoue immediatement le GESTE correspondant avec les
+// valeurs en cours : on entend le resultat sans attendre le vrai declencheur.
+void apercuSon(int8_t* val) {
+  if (val == &courant->clicMs || val == &courant->clicFreq || val == &courant->volumeClic)
+    bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
+  else if (val == &courant->dblDuree || val == &courant->dblFreq)
+    bip(courant->dblDuree, courant->volumeClic, courant->dblFreq * 100);
+  else if (val == &courant->longDuree || val == &courant->longFreq)
+    bip(courant->longDuree, courant->volumeAlarme, courant->longFreq * 100);
+  else if (val == &courant->alrmDuree || val == &courant->alrmFreq || val == &courant->volumeAlarme)
+    bip(courant->alrmDuree, courant->volumeAlarme, courant->alrmFreq * 100);
+}
+
 void actionClic() {
   if (confirmation != CONF_NONE) {
     if (confirmSelection == 1) {
@@ -800,7 +815,11 @@ void actionClic() {
         marquerDirty();
       dessinerLigne(l);
     }
-    else if (it.type == T_NOMBRE || it.type == T_CHOIX) { edition = true; dessinerLigne(l); }
+    else if (it.type == T_NOMBRE || it.type == T_CHOIX) {
+      edition = true;
+      apercuSon(valeurItem(it));   // v63 : ecoute du geste des l'entree en edition
+      dessinerLigne(l);
+    }
     else if (it.type == T_ACTION) {
       if (it.action == changerTheme) { edition = true; dessinerLigne(l); }
       else {
@@ -956,6 +975,15 @@ void actionTourner(int crans) {
     profondeur = 0;
     edition = false;
     pageSpecialActive = false;
+    // v63 : UNIFORMITE — une page a menu (Mode, Instruments, Reglages) est
+    // TOUJOURS entree avec son menu ouvert et la ligne 0 selectionnee, que
+    // l'on arrive par l'encodeur ou par le selecteur de pages. Avant, la
+    // selection n'apparaissait qu'en arrivant par le selecteur.
+    const Menu* mp = (const Menu*)pgm_read_word(&PAGES[page]);
+    if (mp) {
+      pile[0] = mp; idx[0] = 0; debutFenetre[0] = 0;
+      profondeur = 1;
+    }
     dessinerMenu();
     return;
   }
@@ -974,6 +1002,7 @@ void actionTourner(int crans) {
     }
     int8_t* val = valeurItem(it);
     *val = constrain(*val + crans * it.pas, it.mini, it.maxi);
+    apercuSon(val);              // v63 : chaque tour d'encodeur rejoue le son
     dessinerLigne(l);
   } else {
     int ancienneSelection = l;
@@ -1049,7 +1078,11 @@ void dessinerBadgeMemoire() {
   const uint16_t violet  = 0x781F;
   // v61 : le numero de page est TOUT A GAUCHE, avant le logo et le titre,
   // et un peu plus grand (texte taille 2).
-  uint16_t fondPage = badgeEnFlash() ? violet : vertPages;   // v62 : flash
+  // v63 : bouton MAINTENU -> le badge clignote violet/noir (retour visuel de
+  // la pression longue, avant le declenchement a 1,5-3 s).
+  uint16_t fondPage;
+  if (boutonPresse)  fondPage = ((millis() / 150) % 2) ? violet : 0x0000;
+  else               fondPage = badgeEnFlash() ? violet : vertPages;
   tft.fillRect(3, 5, 24, 22, fondPage);
   tft.drawRect(3, 5, 24, 22, 0xD6BF);
   tft.setTextSize(2);
@@ -2545,16 +2578,19 @@ void rafraichirInfosModifiees() {
 
 void majTextesDefilants() {
   if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker || fonPickerActive) return;
+
+  // v62/v63 : badge page — flash violet apres un clic / changement de page,
+  // et CLIGNOTEMENT tant que le bouton est maintenu (retour visuel de la
+  // pression longue). Ce bloc passe AVANT les retours precoces : le badge
+  // doit aussi clignoter sous la popup d'alarme et sur la page ALERTES.
+  static bool badgeEtaitFlash = false;
+  bool badgeFlash = badgeEnFlash() || boutonPresse;
+  if (badgeFlash || badgeEtaitFlash) { appliquerPaletteActive(); dessinerBadgeMemoire(); }
+  badgeEtaitFlash = badgeFlash;
+
   if (page == PAGE_ALERTES && !profondeur) return;
   if (popupAlarmeVisible()) return;
   appliquerPaletteActive();
-
-  // v62 : pendant le flash du badge page (400 ms), on le redessine ici toutes
-  // les 200 ms, puis une derniere fois pour rendre son fond vert au badge.
-  static bool badgeEtaitFlash = false;
-  bool badgeFlash = badgeEnFlash();
-  if (badgeFlash || badgeEtaitFlash) dessinerBadgeMemoire();
-  badgeEtaitFlash = badgeFlash;
 
   // v61b : le titre du bandeau DEFILE (rafraichi toutes les 200 ms) sur les
   // pages a entete, pour ne plus jamais chevaucher triangle ni badge.

@@ -27,25 +27,30 @@ void simulerGPS(float t) {
   d.longitude = -3.000000f + 0.00020f * cos(t / 110.0f);
 }
 
+// v63 : OSCILLATIONS AMPLIFIEES pour les essais. Les valeurs balayent de
+// larges plages (fortes <-> faibles) et croisent regulierement les seuils
+// d'alarme par defaut : vent > 25 nd, fond < 3 m, batterie < 11,8 V, etc.
+// Les periodes restent etalees pour que les alertes se declenchent l'une
+// apres l'autre, pas toutes en meme temps.
 void simulerMeteo(float t) {
-  d.vent = 12.0f + 5.0f * sin(t / 11.0f);
-  d.angle = 60.0f + 20.0f * sin(t / 17.0f);
-  d.directionVent = 245.0f + 25.0f * sin(t / 31.0f);
+  d.vent = 15.0f + 12.0f * sin(t / 9.0f);           // 3..27 nd : franchit 25
+  d.angle = 90.0f + 80.0f * sin(t / 13.0f);         // 10..170 deg
+  d.directionVent = 245.0f + 60.0f * sin(t / 23.0f);
 }
 
 void simulerNavigation(float t) {
-  d.vitesse = 4.5f + 1.2f * sin(t / 13.0f);
-  d.fond = 8.0f + 6.0f * sin(t / 29.0f);
-  d.cap = 210.0f + 10.0f * sin(t / 7.0f);
+  d.vitesse = 4.5f + 3.5f * sin(t / 11.0f);         // 1..8 nd
+  d.fond = 9.0f + 7.5f * sin(t / 17.0f);            // 1.5..16.5 m : passe sous 3
+  d.cap = 210.0f + 25.0f * sin(t / 7.0f);
 }
 
 void simulerEnergie(float t) {
-  d.v200 = 12.7f + 0.2f * sin(t / 41.0f);
-  d.i200 = -4.0f + 6.0f * sin(t / 23.0f);
-  d.soc = 82.0f + 3.0f * sin(t / 90.0f);
+  d.v200 = 12.5f + 1.1f * sin(t / 19.0f);           // 11.4..13.6 V : passe sous 11.8
+  d.i200 = -2.0f + 9.0f * sin(t / 14.0f);           // -11..7 A
+  d.soc = 60.0f + 25.0f * sin(t / 47.0f);           // 35..85 %
   d.vMot = 12.8f;
-  d.pPV = 60.0f + 20.0f * sin(t / 31.0f);
-  d.pEol = 25.0f + 15.0f * sin(t / 9.0f);
+  d.pPV = 60.0f + 55.0f * sin(t / 21.0f);           // 5..115 W
+  d.pEol = 25.0f + 24.0f * sin(t / 8.0f);           // 1..49 W
 }
 
 void simulerMachine(float t) {

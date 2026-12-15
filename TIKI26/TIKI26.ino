@@ -128,6 +128,8 @@ int lireCrans() {
 #define FENETRE_DOUBLE_CLIC_MIN 100UL  // v63 : garde-fous de la fenetre reglable
 #define FENETRE_DOUBLE_CLIC_MAX 600UL
 
+bool boutonPresse = false;   // v63 : expose l'etat du bouton (feedback badge)
+
 int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
                      // 2=double-clic  3=appui tres long SANS relachement
   // v62 : le mi-long est SUPPRIME. Un double-clic (2 clics rapides rapproches)
@@ -145,6 +147,7 @@ int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
   if (lu != brut) { brut = lu; tCh = millis(); }
   if (millis() - tCh > 25 && brut != stable) {
     stable = brut;
+    boutonPresse = (stable == LOW);      // v63 : feedback visuel du badge
     if (stable == LOW) { tApp = millis(); tresFait = false; }  // Debut d'appui
     else if (!tresFait) {
       clics++;                           // Relachement : un clic de plus
@@ -279,29 +282,35 @@ void loop() {
       ecranNoir = false;                            // Reveil : juste l'ecran
       dessinerMenu();
     } else if (btn == 2) {                          // DOUBLE-CLIC
-      // v62 : remonte TOUJOURS d'un seul cran. Depuis le haut d'une page
-      // principale (profondeur 0), va a la page ALERTES EN COURS.
+      // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
+      // d'un cran. Depuis le HAUT d'une page (menu principal, liste
+      // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
       bip(courant->dblDuree, courant->volumeClic, courant->dblFreq * 100);  // v63 : reglable
-      if (profondeur > 1) {
+      if (pagePicker) {                             // Deja dans le selecteur
+        pagePicker = false;                         // -> on le ferme
+        dessinerMenu();
+      } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
+        alarmeMenuOuvert = false;                   // Liste d'alarmes : on la ferme
+        dessinerMenu();
+      } else if (profondeur > 1) {
         profondeur--;                               // Menus : retour au niveau
         dessinerMenu();
-      } else if (profondeur == 1) {
-        profondeur = 0;                             // 1er niveau : page principale
-        dessinerMenu();
-      } else if (page != PAGE_ALERTES) {
+      } else {                                      // Haut de page quelconque
         fermerEcrans();
-        page = PAGE_ALERTES;                        // Haut de page -> ALERTES
+        pagePicker = true;                          // -> SELECTEUR DE PAGES
+        pagePickerSelection = constrain(page, 0, NB_PAGES - 1);
         dessinerMenu();
       }
     } else {
+      // v63 : le bip de clic est joue AVANT l'action, pour qu'un eventuel
+      // APERCU sonore (reglages du son) soit entendu par-dessus.
+      if (courant->sonClic && !causeAlarme())
+        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
       if (btn == 1) {
         if (!profondeur) flashBadge();              // v62 : feedback badge page
         actionClic();
       }
       else if (cr) actionTourner(cr);
-      // v61 : clic bref et REGLABLE (duree en ms dans le profil)
-      if (courant->sonClic && !causeAlarme())
-        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100); // v63 : reglable
     }
   }
 
