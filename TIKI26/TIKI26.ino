@@ -464,7 +464,11 @@ void loop() {
         } else if (!alarmeMenuOuvert) {
           majSyntheseAlarmes();
         }
-      } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()) {
+      } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()
+                 && !foncBrowse && !foncPicker && !pagePicker && !homePicker) {
+        // v72o : pas de bateau par-dessus un ecran plein (navigateur) ni un
+        // selecteur ; dessinerMenu() routerait, mais ici on ne dessine QUE
+        // le bateau sur les cibles deja affichees.
         dessinerBateau();
       }
     }
@@ -518,12 +522,16 @@ void loop() {
     } else if (confirmation != CONF_NONE || popupMemoire
         || (popupAlarmeVisible() && !surAlertes)) {
       // Ecrans modaux : aucun rafraichissement (stabilite)
-    } else if (pagePicker) {
+    } else if (pagePicker || foncPicker) {
       // Statique
+    } else if (foncBrowse) {
+      // v72o : AVANT les branches par page — 'page' garde la valeur d'avant
+      // l'ouverture du navigateur ; sans ce test, majAccueil/majPageAlertes/
+      // majSyntheseAlarmes redessinaient l'ancienne page PAR-DESSUS la page
+      // plein ecran a chaque seconde.
+      dessinerPageFonction(false);    // v72f : valeur seule, 1 fois par seconde
     } else if (!profondeur && page == PAGE_ALERTES) {
       majPageAlertes();
-    } else if (foncBrowse && !foncPicker) {
-      dessinerPageFonction(false);    // v72f : valeur seule, 1 fois par seconde
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (editionAlarme) {
         dessinerValeurFicheAlarme();

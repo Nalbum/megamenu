@@ -3679,6 +3679,7 @@ void majTextesDefilants() {
   // v65 : la popup d'alarme remplace la barre d'en-tete : AUCUN rafraichissement
   // du bandeau ni des badges tant qu'elle est visible (elle est au-dessus de tout).
   if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker
+      || foncPicker || foncBrowse
       || popupAlarmeVisible() || veilleEcran) return;
 
   // v62/v63 : badge page — flash violet apres un clic / changement de page,
