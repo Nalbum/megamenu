@@ -1092,6 +1092,13 @@ void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint1
 // avec des caracteres de 12 px. Zone : de x jusqu'a x+largeurMax.
 void dessinerTitreDefilant(int x, int y, byte largeurMax, const char* texte,
                            uint16_t coul, uint16_t fond) {
+  // v61c : on memorise le titre en cours. Un NOUVEAU titre remet le chronometre
+  // a zero : il s'affiche donc TOUJOURS complet d'abord (2 s de pause a gauche),
+  // puis il defile, puis une nouvelle pause reprend a texte complet. Avant,
+  // l'offset dependait de millis() seul : chaque apparition reprenait a une
+  // phase aleatoire, souvent une zone vide.
+  static char dernier[22] = "";
+  static unsigned long t0 = 0;
   tft.setTextSize(2);
   tft.setTextColor(coul, fond);
   int longueur = (int)strlen(texte);
@@ -1101,12 +1108,20 @@ void dessinerTitreDefilant(int x, int y, byte largeurMax, const char* texte,
     tft.print(texte);
     return;
   }
+  if (strcmp(texte, dernier) != 0) {
+    strncpy(dernier, texte, sizeof(dernier) - 1);
+    dernier[sizeof(dernier) - 1] = 0;
+    t0 = millis();
+  }
+  const unsigned long PAUSE = 2000UL;              // Texte complet visible 2 s
+  int cycle = largeurTexte + (int)largeurMax;      // Course complete du defilement
+  unsigned long periode = (unsigned long)cycle + PAUSE;
+  unsigned long e = (millis() - t0) % periode;
+  int offset = (e < PAUSE) ? 0 : (int)(e - PAUSE);
   tft.fillRect(x, y - 2, largeurMax, 18, fond);
-  int total = largeurTexte + largeurMax;
-  int offset = (int)((millis() / 90) % (unsigned long)total);
   int fin = x + (int)largeurMax;
   for (int passage = 0; passage < 2; passage++) {
-    int base = (passage == 0) ? x - offset : x - offset + total;
+    int base = (passage == 0) ? x - offset : x - offset + cycle;
     for (int c = 0; c < longueur; c++) {
       int cx = base + c * 12;
       if (cx + 12 <= x || cx >= fin) continue;
@@ -2179,7 +2194,11 @@ void dessinerLigne(int i) {
     } else if (it.type == T_CHOIX) {
       int index = *val - it.mini;
       if (index >= 0 && index <= it.maxi - it.mini) {
-        char* src = (char*)pgm_read_word(&it.noms[index]);
+        // v61c : it.noms est deja une adresse FLASH (recopiee telle quelle dans
+        // le scratch RAM) : on lit le pointeur du nom directement a
+        // it.noms + index en FLASH. L'ancien &it.noms[index] calculait une
+        // adresse RAM (le scratch) lue comme FLASH -> texte "chinois".
+        char* src = (char*)pgm_read_word(it.noms + index);
         strncpy_P(valeur, src, sizeof(valeur) - 1);
         valeur[sizeof(valeur) - 1] = 0;
       } else strcpy(valeur, "--");
