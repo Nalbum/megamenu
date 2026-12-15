@@ -36,9 +36,12 @@ const uint32_t MASQUE_ACCUEIL_DEFAUT  = (1UL<<0) | (1UL<<2) | (1UL<<3) | (1UL<<6
 const uint32_t MASQUE_ACCUEIL2_DEFAUT = (1UL<<4) | (1UL<<5) | (1UL<<8) | (1UL<<10);
 uint32_t masqueAccueil[3]  = {MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT};
 uint32_t masqueAccueil2[3] = {MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT};
-// v72 : ordre des 4 cases de chaque groupe (255 = ordre automatique par indice)
+// v72 : ordre des cases de chaque groupe (255 = ordre automatique par indice)
+// v72e : 4 rangs pour le groupe VERT, 8 rangs pour le groupe ORANGE.
 uint8_t ordreAccueil[3][4]  = {{255,255,255,255},{255,255,255,255},{255,255,255,255}};
-uint8_t ordreAccueil2[3][4] = {{255,255,255,255},{255,255,255,255},{255,255,255,255}};
+uint8_t ordreAccueil2[3][8] = {{255,255,255,255,255,255,255,255},
+                               {255,255,255,255,255,255,255,255},
+                               {255,255,255,255,255,255,255,255}};
 
 bool defileActif = true;
 byte periodeGrappe = 0;
@@ -343,17 +346,20 @@ void appliquerHorloge() {
 //  16.. = 64 records de 40 o (fin : AUX+2576 = 2954).
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-//  ZONE AUX : masques d'accueil (32 bits) + v72 : ORDRES des cases
-//  (1 + 12 + 24 = 37 octets).
+//  ZONE AUX : masques d'accueil (32 bits) + v72 : ORDRES des cases.
+//  v72e : le groupe orange passe a 8 rangs -> zone 49 octets. COMPATIBLE avec
+//  l'ancienne zone de 37 o : les 4 premiers rangs orange sont lus AUX MEMES
+//  adresses (+25..+36) ; les 4 nouveaux (+37..+48) partent a 255 (jamais
+//  ecrits auparavant -> 0xFF, aseptise ci-dessous). Pas de changement de magic.
 // ---------------------------------------------------------------------------
 void initialiserStockageAux() {
-  if (EEPROM_ADDR_AUX + 37 > EEPROM.length()) return;
+  if (EEPROM_ADDR_AUX + 49 > EEPROM.length()) return;
 
   if (EEPROM.read(EEPROM_ADDR_AUX) != AUX_MAGIC) {
     EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
     for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
     for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
-    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil2[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
   } else {
     for (byte i = 0; i < 3; i++) {
       EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
@@ -361,10 +367,12 @@ void initialiserStockageAux() {
     }
     for (byte i = 0; i < 3; i++) {
       EEPROM.get(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
-      EEPROM.get(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil2[i]);
+      EEPROM.get(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
       // Octets vierges (0xFF) ou invalides -> ordre automatique (255)
       for (byte k = 0; k < 4; k++) {
         if (ordreAccueil[i][k]  >= NB_FONCTIONS) ordreAccueil[i][k]  = 255;
+      }
+      for (byte k = 0; k < 8; k++) {
         if (ordreAccueil2[i][k] >= NB_FONCTIONS) ordreAccueil2[i][k] = 255;
       }
     }
@@ -406,7 +414,7 @@ void sauverMasqueAccueil() {
 // du profil actif, dans la zone AUX.
 void sauverOrdreAccueil(bool vert) {
   if (vert) EEPROM.put(EEPROM_ADDR_AUX + 13 + modeActuel*4, ordreAccueil[modeActuel]);
-  else      EEPROM.put(EEPROM_ADDR_AUX + 25 + modeActuel*4, ordreAccueil2[modeActuel]);
+  else      EEPROM.put(EEPROM_ADDR_AUX + 25 + modeActuel*8, ordreAccueil2[modeActuel]);
 }
 
 // v63 : le journal de bord (64 records EEPROM) est SUPPRIME. La page du

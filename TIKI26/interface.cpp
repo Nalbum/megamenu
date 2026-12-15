@@ -583,7 +583,9 @@ void rafraichirPickerFonctions() {
 void demarrerOrdre() {
   uint32_t masque = (groupeVert ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
                     & courant->masqueFonctions;
-  if (compterBits32(masque) < 2) return;         // rien a ordonner
+  // v72e : il faut au moins 2 fonctions selectionnees dans LE GROUPE VISE
+  // (vert ou orange) pour lancer le reglage de l'ordre.
+  if (compterBits32(masque) < 2) return;
   ordreSel = groupeVert ? 1 : 2;
   ordreCpt = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)        // selection = 1re case du groupe
@@ -598,24 +600,63 @@ void clicOrdre() {
                     & courant->masqueFonctions;
   if (!(masque & (1UL << ins))) return;
   uint8_t* ordre = (ordreSel == 1) ? ordreAccueil[modeActuel] : ordreAccueil2[modeActuel];
+  byte maxSlot = (ordreSel == 1) ? 4 : 8;        // v72e : orange = 8 rangs
   for (byte k = 0; k < ordreCpt; k++)            // deja placee ? on ignore
     if (ordre[k] == ins) return;
   ordre[ordreCpt++] = ins;                       // le clic attribue le numero suivant
-  byte nb = min(compterBits32(masque), (byte)4);
+  byte nb = min(compterBits32(masque), maxSlot);
   sauverOrdreAccueil(ordreSel == 1);
   chargerInstrumentsAccueil();
   forceAccueil = true;
-  dessinerLignePickerAccueil(pickerSelection);
+
+  // v72e : AVANCE AUTO du curseur vers la prochaine case libre (le curseur
+  // "fait un pas" tout seul : on peut donc enchainer les clics 1,2,3...).
+  // Et quand il ne reste qu'UNE case libre : l'avant-dernier clic la place
+  // aussi (le dernier rang est connu) et la boucle se termine.
+  byte restants = 0;                             // cases du groupe pas encore numérotées
+  for (byte i = 0; i < NB_FONCTIONS; i++)
+    if (masque & (1UL << i)) {
+      bool placee = false;
+      for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == i) placee = true;
+      if (!placee && restants < 255) restants++;
+    }
+  if (ordreCpt >= nb) restants = 0;              // boucle complete
+  if (restants == 1 && ordreCpt < nb) {          // avant-derniere -> derniere auto
+    for (byte i = 0; i < NB_FONCTIONS; i++)
+      if (masque & (1UL << i)) {
+        bool placee = false;
+        for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == i) placee = true;
+        if (!placee) { ordre[ordreCpt++] = i; break; }
+      }
+    sauverOrdreAccueil(ordreSel == 1);
+    chargerInstrumentsAccueil();
+    forceAccueil = true;
+  }
+
   if (ordreCpt >= nb) {                          // derniere case : ordre termine
-    for (byte k = nb; k < 4; k++) ordre[k] = 255; // purge des anciens rangs
+    for (byte k = nb; k < maxSlot; k++) ordre[k] = 255;  // purge des anciens rangs
     sauverOrdreAccueil(ordreSel == 1);           // ENREGISTRE l'ordre
     chargerInstrumentsAccueil();
     forceAccueil = true;
     ordreSel = 0;                                // fin de la fonction ORDRE...
     ordreCpt = 0;
-    pickerSelection = 4;                         // ...retour sur la ligne Ordre
+    pickerSelection = 2;                         // ...retour sur la ligne Ordre
     assurerFenetrePicker();
     dessinerPickerAccueil();                     // ...mais on RESTE dans la liste
+  } else {
+    byte suivant = pickerSelection;              // prochaine case libre (pas auto)
+    for (byte step = 1; step <= NB_FONCTIONS; step++) {
+      byte cand = 5 + ((ins + step) % NB_FONCTIONS);
+      if (!(masque & (1UL << (cand - 5)))) continue;
+      bool placee = false;
+      for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == (byte)(cand - 5)) placee = true;
+      if (!placee) { suivant = cand; break; }
+    }
+    byte ancienne = pickerSelection;
+    pickerSelection = suivant;
+    assurerFenetrePicker();
+    dessinerLignePickerAccueil(ancienne);        // le numero reste affiche
+    dessinerLignePickerAccueil(pickerSelection); // le curseur a avance
   }
 }
 
@@ -634,12 +675,13 @@ bool modificationVerrouillee(const Item& it, int8_t* val) {
 // v72 : remplit un groupe de 4 cellules en respectant l'ORDRE memorise.
 // Les entrees d'ordre invalides (fonction retiree du groupe ou desactivee)
 // sont ignorees ; les cases restantes suivent l'ordre des indices.
-static void remplirGroupeOrdonne(int8_t* dest, uint32_t masque, const uint8_t* ordre) {
+// v72e : nbRangs = 4 (ordreAccueil, vert) ou 8 (ordreAccueil2, orange).
+static void remplirGroupeOrdonne(int8_t* dest, uint32_t masque, const uint8_t* ordre, byte nbRangs) {
   masque &= courant->masqueFonctions;
   uint32_t deja = 0;
   byte n = 0;
   for (byte i = 0; i < 4; i++) dest[i] = -1;
-  for (byte i = 0; i < 4 && n < 4; i++) {          // 1) l'ordre memorise
+  for (byte i = 0; i < nbRangs && n < 4; i++) {    // 1) l'ordre memorise
     byte ins = ordre[i];
     if (ins >= NB_FONCTIONS) continue;
     if (!(masque & (1UL << ins)) || (deja & (1UL << ins))) continue;
@@ -653,8 +695,8 @@ static void remplirGroupeOrdonne(int8_t* dest, uint32_t masque, const uint8_t* o
 // actives (masqueFonctions du profil) peuvent s'afficher sur la page
 // principale, y compris les 20 capteurs NMEA 2000.
 void chargerInstrumentsAccueil() {
-  remplirGroupeOrdonne(instrumentsAccueil,  masqueAccueil[modeActuel],  ordreAccueil[modeActuel]);
-  remplirGroupeOrdonne(instrumentsAccueil2, masqueAccueil2[modeActuel], ordreAccueil2[modeActuel]);
+  remplirGroupeOrdonne(instrumentsAccueil,  masqueAccueil[modeActuel],  ordreAccueil[modeActuel], 4);
+  remplirGroupeOrdonne(instrumentsAccueil2, masqueAccueil2[modeActuel], ordreAccueil2[modeActuel], 8);
 }
 
 // ---- Le grand routeur des clics ----
@@ -762,9 +804,9 @@ void actionClic() {
     if (ordreSel) { clicOrdre(); return; }         // v72 : mode ORDRE en cours
     if (pickerSelection == 0) { defileActif = !defileActif; sauverRotation(); dessinerLignePickerAccueil(0); return; }
     if (pickerSelection == 1) { periodeGrappe = (periodeGrappe + 1) % 3; sauverRotation(); dessinerLignePickerAccueil(1); return; }
-    if (pickerSelection == 2) { groupeVert = !groupeVert; dessinerLignePickerAccueil(2); return; }
-    if (pickerSelection == 3) { pickerActiverMode = !pickerActiverMode; dessinerLignePickerAccueil(3); return; }
-    if (pickerSelection == 4) { demarrerOrdre(); return; }
+    if (pickerSelection == 2) { demarrerOrdre(); return; }      // v72e : Ordre en 3e ligne
+    if (pickerSelection == 3) { groupeVert = !groupeVert; dessinerLignePickerAccueil(3); return; }
+    if (pickerSelection == 4) { pickerActiverMode = !pickerActiverMode; dessinerLignePickerAccueil(4); return; }
     if (pickerSelection == PICKER_NB_LIGNES - 1) { homePicker = false; ordreSel = 0; dessinerMenu(); return; }
     if (pickerSelection == PICKER_NB_LIGNES - 3) { // TOUT ACTIVER
       courant->masqueFonctions = 0xFFFFFFFFUL;
@@ -791,11 +833,12 @@ void actionClic() {
       }
       uint32_t &mVise  = groupeVert ? masqueAccueil[modeActuel]  : masqueAccueil2[modeActuel];
       uint32_t &mAutre = groupeVert ? masqueAccueil2[modeActuel] : masqueAccueil[modeActuel];
+      byte capacite = groupeVert ? 4 : 8;         // v72e : 8 selections en orange
       if (mVise & (1UL << ins)) {
         mVise &= ~(1UL << ins);
       } else {
         mAutre &= ~(1UL << ins);
-        if (compterBits32(mVise) < 4) mVise |= (1UL << ins);
+        if (compterBits32(mVise) < capacite) mVise |= (1UL << ins);
       }
       sauverMasqueAccueil();
       sauverRotation();
@@ -1380,28 +1423,40 @@ void dessinerVeilleEcran() {
   tft.setTextColor(0x7BEF, 0x0000);
   tft.setCursor(64, 50);
   tft.print("JAMES WHARRAM DESIGN");
-  // --- Le catamaran (statique) ---
-  const uint16_t BLANC = 0xFFFF, GRIS = 0x8410, VOILE = 0xC638, EAU = 0x03EF;
-  tft.drawFastHLine(15, 172, 210, EAU);              // ligne d'eau
-  // Deux coques fines, proue en V relevee
-  tft.fillRoundRect(28, 162, 50, 8, 4, BLANC);
-  tft.fillTriangle(76, 162, 88, 166, 76, 170, BLANC);
-  tft.fillRoundRect(126, 162, 50, 8, 4, BLANC);
-  tft.fillTriangle(174, 162, 186, 166, 174, 170, BLANC);
-  // Trampoline : les deux poutres
-  tft.drawFastHLine(36, 154, 148, GRIS);
-  tft.drawFastHLine(42, 138, 136, GRIS);
-  // Mat aile, legerement incline vers l'arriere
-  tft.fillTriangle(112, 154, 124, 154, 120, 54, BLANC);
-  // Grand-voile a lattes (derriere le mat)
-  tft.fillTriangle(110, 58, 110, 150, 56, 150, VOILE);
-  for (byte k = 1; k <= 4; k++) {                    // les 4 lattes
-    int yb = 58 + k * 18;
-    int lx = 110 - (yb - 58) * 54 / 92;
-    tft.drawFastHLine(lx, yb, 110 - lx, 0x0000);
+  // --- Le catamaran : VUE DE DESSUS (v72e, dessin simple et fidele) ---
+  // Deux coques fines et longues, proues pointus a droite, trampoline
+  // hachure entre les poutres, mât-aile en travers au milieu.
+  const uint16_t BLANC = 0xFFFF, GRIS = 0x8410;
+  // Coque HAUTE (y = 100..114) et coque BASSE (y = 168..182), pointe a droite
+  for (byte h = 0; h < 2; h++) {
+    int y1 = h ? 168 : 100;                       // bord interieur... exterieur
+    int y2 = y1 + 14;
+    int yc = y1 + 7;
+    tft.drawLine(34, y1, 152, y1, BLANC);         // flanc haut
+    tft.drawLine(34, y2, 152, y2, BLANC);         // flanc bas
+    tft.drawLine(152, y1, 182, yc, BLANC);        // proue pointue (vue de haut)
+    tft.drawLine(152, y2, 182, yc, BLANC);
+    tft.drawFastVLine(34, y1, 15, BLANC);         // tableau arriere
+    tft.drawFastVLine(40, y1 + 2, 11, GRIS);      // puits dederiveur
+    tft.drawLine(24, yc, 34, yc, GRIS);           // safran
   }
-  // Foc (devant le mat)
-  tft.fillTriangle(124, 62, 126, 150, 166, 150, 0x7BEF);
+  // Poutres transversales (arriere + mât) reliant les deux coques
+  tft.drawFastVLine(52, 114, 54, BLANC);          // poutre arriere
+  // Trampoline : hachures diagonales entre les deux poutres
+  for (int d = 52 - 54; d < 126; d += 7) {
+    int x1 = max(52, d), x2 = min(124, d + 54);
+    if (x2 > x1) tft.drawLine(x1, 114 + (x1 - d), x2, 114 + (x2 - d), GRIS);
+  }
+  // Mât-aile : profil epais en travers, a mi-chemin
+  tft.drawFastVLine(126, 112, 58, BLANC);
+  tft.drawFastVLine(127, 112, 58, BLANC);
+  tft.drawFastVLine(128, 112, 58, BLANC);
+  tft.drawCircle(127, 141, 3, BLANC);             // pied de mât
+  // Cote : "8,5 m" (longueur reelle du Tiki 26)
+  tft.setTextSize(1);
+  tft.setTextColor(GRIS, 0x0000);
+  tft.setCursor(188, 138);
+  tft.print("8.5m");
   // --- Pied de page ---
   tft.setTextColor(0x528A, 0x0000);
   tft.setCursor(84, 196);
@@ -3241,18 +3296,7 @@ void dessinerLignePickerAccueil(byte i) {
     lireTextePGM(NOM_PERIODES_GRAPPE, periodeGrappe, tp, sizeof(tp));
     tft.print(tp);
   } else if (i == 2) {
-    tft.setCursor(10, y + 3); tft.print(F("Selection :"));
-    tft.setTextColor(sel ? C_SEL_TXT : (groupeVert ? C_VERT_FIXE : C_ORANGE_FIXE), bg);
-    tft.setCursor(150, y + 3);
-    tft.print(groupeVert ? F("Principale") : F("Secondaire"));
-  } else if (i == 3) {
-    // v72 : activation de la fonction survolee (ligne sous Principale/Secondaire)
-    tft.setCursor(10, y + 3); tft.print(F("Activation :"));
-    tft.setTextColor(sel ? C_SEL_TXT : (pickerActiverMode ? C_VERT_FIXE : C_ROSE), bg);
-    tft.setCursor(150, y + 3);
-    tft.print(pickerActiverMode ? F("ACTIVEE") : F("DESACTIVEE"));
-  } else if (i == 4) {
-    // v72 : ligne ORDRE — clic = enfermer la selection dans les cases du groupe
+    // v72e : ligne ORDRE remontee en 3e position (entre Periode et Selection)
     tft.setCursor(10, y + 3); tft.print(F("Ordre"));
     tft.setTextColor(sel ? C_SEL_TXT : (ordreSel ? C_JAUNE : C_GRIS), bg);
     tft.setCursor(150, y + 3);
@@ -3260,6 +3304,17 @@ void dessinerLignePickerAccueil(byte i) {
       tft.print(F("ENCOURS"));
     else
       tft.print(F("CLIC"));
+  } else if (i == 3) {
+    tft.setCursor(10, y + 3); tft.print(F("Selection :"));
+    tft.setTextColor(sel ? C_SEL_TXT : (groupeVert ? C_VERT_FIXE : C_ORANGE_FIXE), bg);
+    tft.setCursor(150, y + 3);
+    tft.print(groupeVert ? F("Principale") : F("Secondaire"));
+  } else if (i == 4) {
+    // v72 : activation de la fonction survolee (ligne sous Principale/Secondaire)
+    tft.setCursor(10, y + 3); tft.print(F("Activation :"));
+    tft.setTextColor(sel ? C_SEL_TXT : (pickerActiverMode ? C_VERT_FIXE : C_ROSE), bg);
+    tft.setCursor(150, y + 3);
+    tft.print(pickerActiverMode ? F("ACTIVEE") : F("DESACTIVEE"));
   } else if (i == PICKER_NB_LIGNES - 3) {
     tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);
     tft.setCursor(10, y + 3);
@@ -3308,14 +3363,14 @@ void dessinerLignePickerAccueil(byte i) {
           }
         }
       } else {
-        for (byte k = 0; k < 4; k++) {
-          if (dansVert && ordreAccueil[modeActuel][k] == ins) {
+        for (byte k = 0; k < 8; k++) {           // v72e : orange = 8 rangs (vert : 4)
+          if (k < 4 && dansVert && ordreAccueil[modeActuel][k] == ins) {
             tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);
             tft.setCursor(203, y + 3);
             tft.print(char('1' + k));
             break;
           }
-          if (dansOrange && ordreAccueil2[modeActuel][k] == ins) {
+          if (k < 8 && dansOrange && ordreAccueil2[modeActuel][k] == ins) {
             tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg);
             tft.setCursor(203, y + 3);
             tft.print(char('1' + k));

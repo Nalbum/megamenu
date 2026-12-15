@@ -237,6 +237,10 @@ void loop() {
   static unsigned long tInstantane = 0;   // NOUVEAU : timer des instantanes
   static bool popupEtaitVisible = false;
 
+  lireDonnees();                // CORRECTIF v72e : simu/capteurs relus A CHAQUE
+                                // tour (elles etaient restees figees au demarrage,
+                                // d'ou moyennes immobiles + alertes bloquées).
+
   gererBip();
 
   // Moyennes : chaque seconde, VEILLE COMPRISE (rien ne se fige en fond)

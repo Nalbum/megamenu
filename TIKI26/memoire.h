@@ -231,10 +231,12 @@ extern const int EEPROM_ADDR_AUX;
 extern const uint32_t MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL2_DEFAUT;
 extern uint32_t masqueAccueil[3];    // Un masque d'accueil par profil (32 bits)
 extern uint32_t masqueAccueil2[3];   // Groupe secondaire (bande FIXE)
-// v72 : ORDRE des 4 cases de chaque groupe, par profil. 255 = non defini
+// v72 : ORDRE des cases de chaque groupe, par profil. 255 = non defini
 // (l'ordre de principe reste celui des indices de fonctions).
+// v72e : le groupe VERT (principal) garde 4 rangs ; le groupe ORANGE
+// (secondaire) passe a 8 rangs (8 selections possibles).
 extern uint8_t ordreAccueil[3][4];
-extern uint8_t ordreAccueil2[3][4];
+extern uint8_t ordreAccueil2[3][8];
 void sauverOrdreAccueil(bool vert);  // Sauve l'ordre du groupe du profil actif
 extern bool defileActif;             // true=AUTO, false=FIXE
 extern byte periodeGrappe;           // 0=5s 1=12s 2=20s
