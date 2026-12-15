@@ -15,7 +15,7 @@ int8_t relaisInternes[NB_RELAIS];
 const int EEPROM_ADDR_VERSION = 0;
 const int EEPROM_ADDR_MODE    = 1;
 const int EEPROM_ADDR_PARAMS  = 6;
-const int EEPROM_ADDR_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(Params);  // 378
+const int EEPROM_ADDR_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(Params);  // 357 sur AVR
 const byte AUX_MAGIC = 0xD7;
 
 const int EEPROM_ADDR_GLOB = 2960;   // 11 octets : fusibles, feux, mode, horloge
@@ -524,11 +524,11 @@ void migrerZonesDepuisV29() {
 //  MIGRATION v30 -> v31 : la Liste de fonctions et les durees de bouton
 //  passent dans les profils, les masques d'accueil passent a 32 bits, et
 //  TOUTES les zones demenagent (le journal de v60 debordait sur GLOBAUX/
-//  ROT/MOY : 354 + 10 + 64x40 = 2924 > 2660). Ordre impose : TOUT lire
+//  ROT/MOY : 336 + 10 + 64x40 = 2906 > 2660). Ordre impose : TOUT lire
 //  d'abord, ENSUITE seulement ecrire (les zones se chevauchent).
 // ---------------------------------------------------------------------------
 void migrerZonesDepuisV30() {
-  const int OLD_AUX = 6 + 3 * sizeof(LegacyParamsV30);   // 354
+  const int OLD_AUX = 6 + 3 * sizeof(LegacyParamsV30);   // 336 sur AVR
 
   // --- 1. Anciens GLOBAUX (adresse 2660, avec sig2 0xDC = masqueFonctions) --
   uint32_t ancienMasqueFonctions = 0x00000FFF;
@@ -567,7 +567,7 @@ void migrerZonesDepuisV30() {
     periodeGrappe = constrain(EEPROM.read(2708), 0, 2);
   }
 
-  // --- 3. Ancien AUX (adresse 354) : masques 16 bits + entete journal -------
+  // --- 3. Ancien AUX (adresse 336 sur AVR) : masques 16 bits + entete journal -
   uint32_t anciensMasques[3] = {MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL_DEFAUT};
   byte ancHead = 0, ancCount = 0;
   bool journalValide = (EEPROM.read(OLD_AUX) == AUX_MAGIC);

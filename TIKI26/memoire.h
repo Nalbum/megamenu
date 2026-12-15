@@ -3,20 +3,20 @@
 //  Tout ce qui est GRAVE : profils, zones EEPROM, journal, instantanes.
 //  REGLE D'OR : seul ce bloc touche a l'EEPROM. Personne d'autre.
 //
-//  Plan EEPROM (version 31, v61) :
+//  Plan EEPROM (version 31, v61) — tailles SANS padding, comme sur le Mega :
 //    0        : numero de version
 //    1..5     : mode actif + 3 fusibles (copies aussi dans GLOBAUX)
-//    6..377   : les 3 grilles (Basic, MEM 1, MEM 2) - 124 octets chacune.
+//    6..356   : les 3 grilles (Basic, MEM 1, MEM 2) - 117 octets chacune.
 //               NOUVEAU v31 : la Liste de fonctions et les durees du bouton
 //               vivent DANS le profil (Basic = usine verrouillee, MEM 1/2
 //               modifiables). Masques d'accueil elargis a 32 bits.
-//    378..    : zone AUX (masques accueil 32 bits + entete journal, fin 2954)
+//    357..    : zone AUX (masques accueil 32 bits + entete journal, fin 2933)
 //    2960     : zone GLOBAUX (sig 0xDB) : fusibles, feux, mode, horloge
 //    2980     : zone ROT (sig 0xD8) : masques secondaires + defilement
 //    3000..   : MOYENNES : 4 emplacements tournants de 264 octets (sig 0xD9)
 //    4094-95  : theme actif (sig 0x72 + numero)
 //  NOTE v31 : le journal de v60 debordait sur GLOBAUX/ROT/MOY (records de
-//  40 o x 64 a partir de 364 -> jusqu'a 2924). Toutes les zones sont
+//  40 o x 64 a partir de 346 -> jusqu'a 2906). Toutes les zones sont
 //  recalees ici pour ne plus jamais se chevaucher.
 // ============================================================================
 #ifndef TIKI_MEMOIRE_H
@@ -67,7 +67,17 @@ struct Params {
   int8_t miLong;         // Seuil d'appui mi-long, en x100 ms (5..50 -> 0,5..5 s)
   int8_t tresLong;       // Seuil d'appui tres long = accueil, x100 ms (10..90)
 };
-static_assert(sizeof(Params) == 124, "Layout EEPROM v31 attendu : 124 octets");
+// Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
+// Params = 117 octets, grille v30 = 110. Sur PC (verification) il ajoute du
+// padding : 124 / 116. Les adresses EEPROM sont TOUJOURS calculees avec
+// sizeof, donc justes dans les deux cas.
+#if defined(__AVR__)
+static_assert(sizeof(Params) == 117, "Layout EEPROM v31 attendu (AVR) : 117 octets");
+static_assert(sizeof(LegacyParamsV30) == 110, "Grille v30 attendue (AVR) : 110 octets");
+#else
+static_assert(sizeof(Params) == 124, "Layout EEPROM v31 attendu (PC) : 124 octets");
+static_assert(sizeof(LegacyParamsV30) == 116, "Grille v30 attendue (PC) : 116 octets");
+#endif
 
 // Anciens formats EEPROM (uniquement pour les migrations).
 struct LegacyParamsV26 {
@@ -103,7 +113,7 @@ struct LegacyParamsV30 {
   uint32_t alarmesMasque, seuilBasMasque;
   int8_t delaiSilence;
 };
-static_assert(sizeof(LegacyParamsV30) == 116, "Grille v30 attendue : 116 octets");
+// (assertions de taille : voir le bloc conditionnel apres struct Params)
 
 extern Params basic;       // BASIC : toujours reecrite a l'usine
 extern Params custom[2];   // MEM 1 et MEM 2 (autonomes)
