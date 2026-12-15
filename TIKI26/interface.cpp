@@ -200,7 +200,7 @@ const char P_MOIS[]    PROGMEM = "Mois";
 const char P_ANNEE[]   PROGMEM = "Annee (20xx)";
 const char P_LUMIERE[] PROGMEM = "Lumiere";
 const char P_VEILLE1[] PROGMEM = "Ecran de veille";
-const char P_VEILLEE[] PROGMEM = "Veille totale";
+const char P_VEILLEE[] PROGMEM = "Extinction ecran";   // v72d : cumul veille + ajout
 const char P_LEDON[]   PROGMEM = "LED allumee";
 const char P_LEDF[]    PROGMEM = "LED force";
 const char P_COUPER[]  PROGMEM = "Couper ecran";
@@ -279,10 +279,15 @@ const char* const NOM_MODE[]            PROGMEM = {T_BASIC, T_MEM1, T_MEM2};
 const char* const NOM_POMPE[]           PROGMEM = {T_AUTO, T_OFF, T_ON};
 const char* const NOM_FEUX[]            PROGMEM = {T_OFF, T_VOILE, T_MOTEUR, T_MOUILL};
 const char* const NOM_ECL[]             PROGMEM = {T_OFF, T_ROUGE, T_VERT};
-// v71 : timer 1 — ecran de veille anime (10 s..5 min)
-const char* const NOM_VEILLE1[]         PROGMEM = {T_10S, T_30S, T_1MIN, T_2MIN, T_5MIN};
-// v71 : timer 2 — extinction TOTALE, EN PLUS du timer 1 (5 s..5 min)
-const char* const NOM_VEILLE[]          PROGMEM = {T_5S, T_10S, T_30S, T_1MIN, T_2MIN, T_5MIN};
+// v71 : timer 1 — ecran de veille (30 s..5 min) AVANT l'extinction totale
+const char* const NOM_VEILLE1[]         PROGMEM = {T_30S, T_1MIN, T_2MIN, T_5MIN};
+// v72d : timer 2 — extinction TOTALE, EN PLUS du timer 1 (n'affiche que
+// le TEMPS RAJOUTE : "+10s" signifie ecran coupe 10 s apres l'ecran de veille)
+const char T_P10S[]     PROGMEM = "+10s";
+const char T_P30S[]     PROGMEM = "+30s";
+const char T_P1MIN[]    PROGMEM = "+1min";
+const char T_P2MIN[]    PROGMEM = "+2min";
+const char* const NOM_VEILLE[]          PROGMEM = {T_P10S, T_P30S, T_P1MIN, T_P2MIN};
 const char* const NOM_SILENCE[]         PROGMEM = {T_1MIN, T_2MIN, T_5MIN};
 const char* const NOM_PERIODES_GRAPPE[] PROGMEM = {T_5S, T_12S, T_20S};
 const char* const NOMS_PAGES[]          PROGMEM = {T_PALARM, T_PALERTES, T_PACCUEIL, T_PMODE, T_PINSTR, T_PINFOS, T_PJOURNAL, T_PREGL};
@@ -1044,12 +1049,20 @@ void actionTourner(int crans) {
     if (ordreSel) {
       uint32_t masque = (ordreSel == 1 ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
                         & courant->masqueFonctions;
+      const uint8_t* ordre = (ordreSel == 1) ? ordreAccueil[modeActuel] : ordreAccueil2[modeActuel];
       byte ancienne = pickerSelection;
-      do {
+      // v72d : la boucle SAUTE les cases deja numerotees (1, 2, 3...) —
+      // elle ne s'arrete que sur une case encore libre (ou apres un tour
+      // complet, cas impossible : il reste toujours au moins une case).
+      while (true) {
         pickerSelection += (crans > 0) ? 1 : -1;
         if (pickerSelection < 5) pickerSelection = PICKER_NB_LIGNES - 4;
         if (pickerSelection > PICKER_NB_LIGNES - 4) pickerSelection = 5;
-      } while (pickerSelection != ancienne && !(masque & (1UL << (pickerSelection - 5))));
+        bool libre = (masque & (1UL << (pickerSelection - 5))) != 0;
+        for (byte k = 0; k < ordreCpt && libre; k++)
+          if (ordre[k] == (byte)(pickerSelection - 5)) libre = false;
+        if (libre || pickerSelection == ancienne) break;
+      }
       if (ancienne == pickerSelection) return;
       assurerFenetrePicker();
       for (byte i = homePickerFenetre; i < homePickerFenetre + PICKER_VISIBLES && i < PICKER_NB_LIGNES; i++)
@@ -2843,6 +2856,62 @@ void dessinerIconePage(int x, int y, uint16_t c) {
   dessinerIconePageIdx((byte)page, x, y, c);
 }
 
+// v72d : icônes FINES 12x12 sur mesure, uniquement pour le sélecteur de
+// pages (les grandes icônes du bandeau restent inchangées). Le paramètre
+// "fond" sert a masquer proprement (jauge, trou de l'engrenage).
+void dessinerIconePageMini(byte p, int x, int y, uint16_t c, uint16_t fond) {
+  switch (p) {
+    case PAGE_ACCUEIL:                        // maison fine
+      tft.drawTriangle(x + 6, y, x + 1, y + 5, x + 11, y + 5, c);
+      tft.drawLine(x + 2, y + 5, x + 2, y + 11, c);
+      tft.drawLine(x + 10, y + 5, x + 10, y + 11, c);
+      tft.drawFastHLine(x + 2, y + 11, 9, c);
+      tft.fillRect(x + 5, y + 7, 3, 5, c);    // porte
+      break;
+    case PAGE_ALARMES:                        // triangle d'alerte fin
+      tft.drawTriangle(x + 6, y + 1, x, y + 11, x + 12, y + 11, c);
+      tft.drawLine(x + 6, y + 4, x + 6, y + 8, c);
+      tft.drawPixel(x + 6, y + 10, c);
+      break;
+    case PAGE_ALERTES:                        // cloche fine
+      tft.fillRect(x + 5, y, 2, 2, c);        // anse
+      tft.drawCircle(x + 6, y + 6, 4, c);
+      tft.drawFastHLine(x + 2, y + 9, 9, c);  // bord
+      tft.drawPixel(x + 6, y + 11, c);        // battant
+      break;
+    case PAGE_MODE:                           // boussole fine
+      tft.drawCircle(x + 6, y + 6, 5, c);
+      tft.drawLine(x + 3, y + 9, x + 9, y + 3, c);
+      tft.drawPixel(x + 6, y + 6, c);
+      break;
+    case PAGE_INSTR:                          // jauge fine (demi-cercle)
+      tft.drawCircle(x + 6, y + 6, 5, c);
+      tft.fillRect(x, y + 6, 13, 6, fond);    // moitie basse masquee
+      tft.drawLine(x + 6, y + 6, x + 9, y + 2, c);
+      break;
+    case PAGE_INFOS:                          // "i"
+      tft.fillRect(x + 5, y + 1, 2, 2, c);
+      tft.fillRect(x + 5, y + 5, 2, 6, c);
+      break;
+    case PAGE_JOURNAL:                        // livre fin
+      tft.drawRect(x + 1, y + 1, 10, 10, c);
+      tft.drawFastVLine(x + 6, y + 1, 11, c); // dos du livre
+      break;
+    default:                                  // REGLAGES : engrenage fin
+      tft.drawCircle(x + 6, y + 6, 4, c);
+      tft.drawFastVLine(x + 6, y, 2, c);
+      tft.drawFastVLine(x + 6, y + 10, 2, c);
+      tft.drawFastHLine(x, y + 6, 2, c);
+      tft.drawFastHLine(x + 10, y + 6, 2, c);
+      tft.drawPixel(x + 2, y + 2, c);
+      tft.drawPixel(x + 10, y + 2, c);
+      tft.drawPixel(x + 2, y + 10, c);
+      tft.drawPixel(x + 10, y + 10, c);
+      tft.fillCircle(x + 6, y + 6, 2, fond);  // trou central
+      break;
+  }
+}
+
 void dessinerMenuFond() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
@@ -3278,12 +3347,12 @@ void dessinerLigneSelectionPage(byte i) {
   uint16_t bg = sel ? C_SELECT : C_PANNEAU;
   tft.fillRoundRect(7, y, 226, 18, 4, bg);
   if (sel) tft.drawRoundRect(7, y, 226, 18, 4, C_JAUNE);
-  dessinerIconePageIdx(i, 10, y - 3, sel ? C_SEL_TXT : C_MENTHE);
+  dessinerIconePageMini(i, 12, y + 3, sel ? C_SEL_TXT : C_MENTHE, bg);   // v72d : icônes fines
   char np[14];
   lireTextePGM(NOMS_PAGES, i, np, sizeof(np));
   tft.setTextSize(1);
   tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
-  tft.setCursor(42, y + 5);
+  tft.setCursor(32, y + 5);
   tft.print(np);
   tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);
   tft.setCursor(212, y + 5);

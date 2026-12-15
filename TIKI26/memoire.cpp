@@ -61,7 +61,7 @@ Params parametresUsine() {
   for (byte a = 0; a < 32; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
   p.ledOn = 1;  p.ledForce = 5;
   p.volumeClic = 4;  p.volumeAlarme = 7;  p.sonClic = 1;
-  p.lumiere = 8;  p.veille = 2;
+  p.lumiere = 8;  p.veille = 1;         // v72d : extinction +30 s apres l'ecran de veille
   p.masqueFonctions = 0xFFFFFFFFUL; // v72 : usine = TOUTES les fonctions actives
   p.clicMs = 8;                     // Clic bref par defaut
   p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
@@ -75,7 +75,7 @@ Params parametresUsine() {
   p.longDuree = 60;  p.longFreq = 9;   // Clic long 60 ms a 900 Hz
   p.alrmDuree = 80;  p.alrmFreq = 18;  // Alarme 80 ms a 1800 Hz
   p.dblVolume = 4;  p.longVolume = 6;  // v65 : volumes par geste
-  p.veille1 = 1;                       // v71 : ecran de veille apres 30 s
+  p.veille1 = 0;                       // v72d : ecran de veille apres 30 s (index 0)
   for (int i = 0; i < NB_RELAIS; i++) p.etatRelais[i] = 1;
   p.etatRelais[R_POMPE] = 0;      // La pompe est geree par le mode AUTO
   return p;
@@ -92,8 +92,8 @@ void normaliserParams(Params &p) {
   p.volumeAlarme = constrain(p.volumeAlarme, 1, 10);
   p.sonClic = p.sonClic ? 1 : 0;
   p.lumiere = constrain(p.lumiere, 1, 10);
-  p.veille = constrain(p.veille, 0, 5);   // v71 : 6 durees d'extinction (5s..5min)
-  p.veille1 = constrain(p.veille1, 0, 4); // v71 : 5 durees d'ecran de veille
+  p.veille = constrain(p.veille, 0, 3);   // v72d : 4 durees d'extinction (+10s..+2min)
+  p.veille1 = constrain(p.veille1, 0, 3); // v72d : 4 durees d'ecran de veille (30s..5min)
   p.delaiSilence = constrain(p.delaiSilence, 0, 2);
   // v67 : 0 = aucune fonction (choix "TOUT DESACTIVER") est un etat VALIDE,
   // on ne le remplace plus par les 12 fonctions historiques.
@@ -220,11 +220,32 @@ void convertirParamsV32(const LegacyParamsV32 &ancien, Params &nouveau) {
 
 // v71 : migration v33 -> v34. Le champ veille1 (delai de l'ecran de veille
 // anime) est appose en fin de grille -> copie directe, valeur d'usine pour
-// le nouveau champ (index 1 = 30 s).
+// le nouveau champ. v72d : remappage vers les NOUVELLES tables (l'ancienne
+// 'veille' etait un delai TOTAL, la nouvelle est un temps EN PLUS).
 void convertirParamsV33(const LegacyParamsV33 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
   memcpy(&nouveau, &ancien, sizeof(LegacyParamsV33));
-  nouveau.veille1 = 1;
+  nouveau.veille1 = 0;                  // 30 s (index 0 de la table v35)
+  // Ancienne table {5,10,30,60,120,300 s} -> {+10s,+30s,+1min,+2min}
+  static const int8_t REMAP_V33[6] = {0, 0, 1, 2, 3, 3};
+  nouveau.veille = (ancien.veille >= 0 && ancien.veille <= 5) ? REMAP_V33[ancien.veille] : 1;
+  normaliserParams(nouveau);
+}
+
+// v72d : migration v34 -> v35. AUCUN changement de grille (Params sert de
+// structure "legacy" telle quelle) : seules les TABLES de durees du .ino
+// changent, donc on REMAPPE les index des 2 veilles vers les nouvelles tables.
+void convertirParamsV34(const Params &ancien, Params &nouveau) {
+  nouveau = ancien;
+  // Anciennes tables v34 : veille1 {10,30,60,120,300 s} (5 choix),
+  // veille {5,10,30,60,120,300 s} (6 choix).
+  // Nouvelles tables v35  : veille1 {30 s,1,2,5 min}   (4 choix),
+  //                         veille  {+10s,+30s,+1min,+2min} (4 choix).
+  static const int8_t REMAP1[5] = {0, 0, 1, 2, 3};
+  static const int8_t REMAP2[6] = {0, 0, 1, 2, 3, 3};
+  int8_t v1 = ancien.veille1, v2 = ancien.veille;
+  nouveau.veille1 = (v1 >= 0 && v1 <= 4) ? REMAP1[v1] : 0;
+  nouveau.veille  = (v2 >= 0 && v2 <= 5) ? REMAP2[v2] : 1;
   normaliserParams(nouveau);
 }
 
@@ -704,6 +725,18 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 34) {
+    // Migration v34 -> v35 (v72d) : grille IDENTIQUE, on relit 3 Params
+    // tels quels puis on remappe les index des 2 veilles vers les
+    // nouvelles tables de durees (AUX/masques/ordres d'accueil intacts :
+    // sizeof(Params) n'a pas bouge, l'adresse AUX reste la bonne).
+    Params a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(Params); }
+    basic = parametresUsine();
+    convertirParamsV34(a[1], custom[0]);
+    convertirParamsV34(a[2], custom[1]);
+    sauverForce();                 // Reecrit immediatement au format 35
   } else if (v == 33) {
     // Migration v33 -> v34 (v71) : champ veille1 appendu en fin de grille.
     LegacyParamsV33 a[3];

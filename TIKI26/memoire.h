@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 34;
+const byte EEPROM_VERSION = 35;
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -58,7 +58,8 @@ struct Params {
   int8_t volumeAlarme;   // Volume de l'alarme (0..10)
   int8_t sonClic;        // 1 = un clic sonore accompagne chaque action
   int8_t lumiere;        // Luminosite de l'ecran (1..10)
-  int8_t veille;         // v71 : duree d'extinction TOTALE (index MS_VEILLE2, 5s..5min, EN PLUS de l'ecran de veille)
+  int8_t veille;         // v72d : extinction TOTALE = TEMPS EN PLUS apres l'ecran
+                         // de veille (index MS_VEILLE2 : +10s/+30s/+1min/+2min)
   uint8_t etatRelais[NB_RELAIS];
   int16_t seuilAlarme[32];       // Seuils en DIXIEMES d'unite (32 fonctions)
   uint32_t alarmesMasque;        // bit i = 1 -> fonction i surveillee
@@ -88,17 +89,19 @@ struct Params {
   int8_t dblVolume;      // Volume du bip de double-clic (1..10)
   int8_t longVolume;     // Volume du bip de clic long (1..10)
   // --- Nouveaux champs v34 (apposes EN FIN : migration v33 par simple copie) ---
-  int8_t veille1;        // v71 : delai de l'ECRAN DE VEILLE anime (index MS_VEILLE1,
-                         // 10 s..5 min). L'extinction totale reste 'veille', EN PLUS.
+  int8_t veille1;        // v72d : delai de l'ECRAN DE VEILLE (index MS_VEILLE1,
+                         // 30 s..5 min). L'extinction totale reste 'veille', EN PLUS.
 };
 // Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
 // Params = 128 octets (v34), grille v33 = 127. Sur PC (verification) il ajoute
 // du padding : les adresses EEPROM sont TOUJOURS calculees avec sizeof,
 // donc justes dans les deux cas.
+// La grille ne change PAS en v35 (seules les tables MS_VEILLE1/2 du .ino
+// sont retrecies a 4 choix) : les static_assert v34 restent valables.
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 128, "Layout EEPROM v34 attendu (AVR) : 128 octets");
+static_assert(sizeof(Params) == 128, "Layout EEPROM v35 attendu (AVR) : 128 octets");
 #else
-static_assert(sizeof(Params) == 136, "Layout EEPROM v34 attendu (PC) : 136 octets (veille1 dans un trou de padding)");
+static_assert(sizeof(Params) == 136, "Layout EEPROM v35 attendu (PC) : 136 octets (veille1 dans un trou de padding)");
 #endif
 
 // v71 (version 33) : grille AVANT le champ veille1 (memes octets, dans le

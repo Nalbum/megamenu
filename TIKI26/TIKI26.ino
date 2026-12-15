@@ -39,11 +39,13 @@ const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
 
 // v71 : DOUBLE VEILLE REGLABLE (reglages > ECRAN) :
 //  - veille1 : ecran de veille ANIME, apres 10 s..5 min d'inactivite ;
-//  - veille  : extinction TOTALE (retroeclairage), EN PLUS de la veille 1
-//    (5 s..5 min, jamais moins de 5 s entre les deux, garanti par la table).
-// L'octet EEPROM de 'veille' est reutilise : aucune migration pour lui.
-const unsigned long MS_VEILLE1[]        = {10000UL, 30000UL, 60000UL, 120000UL, 300000UL};
-const unsigned long MS_VEILLE2[]        = {5000UL, 10000UL, 30000UL, 60000UL, 120000UL, 300000UL};
+//  - veille  : extinction TOTALE (retroeclairage), EN PLUS de la veille 1.
+//    v72d : table en 4 choix (10 s / 30 s / 1 min / 2 min AJOUTES) ; l'ecran
+//    de veille reste affiche au moins 30 s avant (table MS_VEILLE1).
+// L'octet EEPROM de 'veille' est reutilise : migration v34 -> v35 par
+// remappage d'index (voir convertirParamsV34 dans memoire.cpp).
+const unsigned long MS_VEILLE1[]        = {30000UL, 60000UL, 120000UL, 300000UL};
+const unsigned long MS_VEILLE2[]        = {10000UL, 30000UL, 60000UL, 120000UL};
 const unsigned long MS_PERIODE_GRAPPE[] = {5000UL, 12000UL, 20000UL};
 
 // ============================================================================
@@ -462,19 +464,20 @@ void loop() {
   }
 
   // v71 : DOUBLE VEILLE, les deux mesurees depuis le DERNIER geste.
-  // Veille 1 : ecran d'attente anime, apres le delai REGLABLE veille1.
+  // Veille 1 : ecran d'attente statique, apres le delai REGLABLE veille1
+  // (v72d : 30 s / 1 min / 2 min / 5 min).
   if (!ecranNoir && !veilleAlarme && !veilleEcran
-      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 4)]) {
+      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 3)]) {
     veilleEcran = true;
     popupEtaitVisible = false;
     dessinerMenu();
   }
-  // Veille 2 : extinction TOTALE (retroeclairage seulement), reglee de 5 s
-  // a 5 min, comptees EN PLUS du delai de la veille 1 (jamais moins de 5 s
-  // entre les deux, garanti par la table MS_VEILLE2).
+  // Veille 2 : extinction TOTALE (retroeclairage seulement), reglee de
+  // +10 s a +2 min, comptees EN PLUS du delai de la veille 1 (l'ecran de
+  // veille reste donc affiche au moins 30 s, garanti par MS_VEILLE1).
   if (!ecranNoir && !veilleAlarme
-      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 4)]
-                           + MS_VEILLE2[constrain(courant->veille, 0, 5)]) {
+      && millis() - tGeste > MS_VEILLE1[constrain(courant->veille1, 0, 3)]
+                           + MS_VEILLE2[constrain(courant->veille, 0, 3)]) {
     veilleEcran = false;
     ecranNoir = true;
     popupEtaitVisible = false;
