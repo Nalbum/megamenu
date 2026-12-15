@@ -228,12 +228,13 @@ extern bool mareeOuvert;                  // Ecran CALCUL DE MAREE affiche
 void ouvrirMaree();                       // ACTION du menu INFOS
 void dessinerMaree();
 
-// v72f : NAVIGATEUR DE FONCTIONS PLEIN ECRAN (clic long depuis l'ACCUEIL
-// sans alarme, ou ligne FONCTIONS en bas du selecteur de pages).
-extern bool foncBrowse;
-extern bool foncOriginePicker;            // v72i : venu du selecteur de pages ?
-extern byte foncBrowseSel;
-void ouvrirNavigateurFonctions(bool depuisPicker);
+// v72f : NAVIGATEUR DE FONCTIONS PLEIN ECRAN (ligne PLEIN ECRAN du
+// selecteur de pages ; le double-clic ouvre le selecteur dedie).
+extern bool foncBrowse, foncPicker;       // v72m : navigateur + selecteur dedie
+extern byte foncBrowseSel, foncPickerSel;
+void ouvrirNavigateurFonctions();
+void ouvrirFoncPicker();                  // v72m : selecteur dedie
+void dessinerCarresDroite();              // v72m : 2 carres d'indication de droite
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();

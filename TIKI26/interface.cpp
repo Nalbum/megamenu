@@ -36,10 +36,14 @@ void clicOrdre();
 // v72g : page ALERTES cliquable + ouverture directe d'une fiche d'alarme
 void ouvrirFicheAlarme(byte fon);
 extern byte alertesSelection;        // ligne choisie sur la page ALERTES
+extern bool alertesChoix;            // v72m : mode choix actif (apres un clic)
 extern byte journalDebutAlertes;     // 1re entree visible du journal
 // v72f : navigateur de fonctions plein ecran
 void construirePagesFonctions();
-void ouvrirNavigateurFonctions(bool depuisPicker);
+void ouvrirNavigateurFonctions();
+void ouvrirFoncPicker();
+void dessinerFoncPicker();
+void ajusterFenetreFoncPicker();
 void dessinerPageFonction(bool complet);
 
 // ===========================================================================
@@ -155,15 +159,17 @@ bool pickerActiverMode = true;   // v72 : ligne "Activation" (ACTIVEE/DESACTIVEE
 byte ordreSel = 0;               // v72 : mode ORDRE en cours (0=non, 1=vert, 2=orange)
 byte ordreCpt = 0;               // v72 : cases deja placees dans l'ordre
 
-// v72f : NAVIGATEUR FONCTIONS PLEIN ECRAN (triple-clic depuis l'accueil).
-// Une page par fonction des groupes principal + secondaire, toutes les
-// donnees affichees en grand ; l'encodeur passe d'une page a l'autre.
+// v72f : NAVIGATEUR FONCTIONS PLEIN ECRAN (ligne PLEIN ECRAN du selecteur de
+// pages). Une page par fonction des groupes principal + secondaire, toutes
+// les donnees affichees en grand ; l'encodeur passe d'une page a l'autre.
+// v72m : foncPicker = SELECTEUR DE PAGES DEDIE (restaure) : le double-clic de
+// la page fonction y revient, et son propre double-clic ramene au selecteur
+// principal (ligne PLEIN ECRAN preslectionnee).
 bool foncBrowse = false;         // navigateur ouvert ?
-// v72i : d'ou vient le navigateur — le double-clic remonte TOUJOURS d'un
-// cran : vers le selecteur de pages principal si on est venu de la ligne
-// FONCTIONS, sinon vers l'ACCUEIL (entree par clic long).
-bool foncOriginePicker = false;
+bool foncPicker = false;         // v72m : selecteur de pages dedie au navigateur
 byte foncBrowseSel = 0;          // page fonction affichee
+byte foncPickerSel = 0;          // selection dans le selecteur dedie
+byte foncPickerFenetre = 0;      // fenetre de defilement du selecteur
 byte foncPage[40];               // liste des fonctions (principal puis secondaire)
 byte foncNbPages = 0;            // nombre de pages = fonctions des 2 groupes
 byte indexGrappe = 0;
@@ -536,6 +542,10 @@ void fermerEcrans() {
   homePicker = false;
   homePickerFenetre = 0;
   foncBrowse = false;             // v72f : ferme aussi le navigateur de fonctions
+  foncPicker = false;             // v72m : ferme aussi le selecteur dedie
+  foncPickerSel = 0;
+  foncPickerFenetre = 0;
+  alertesChoix = false;           // v72m : quitte le mode choix de la page ALERTES
   pageSpecialActive = false;
   mareeOuvert = false;                      // v70 : ferme le calcul de maree
   mareeEdition = false;
@@ -786,11 +796,18 @@ void actionClic() {
     return;
   }
 
-  // v72f/v72i : NAVIGATEUR DE FONCTIONS. Clic sur une page fonction ->
-  // retour a l'ACCUEIL (le double-clic, lui, remonte d'un cran).
+  // v72m : SELECTEUR DEDIE. Clic -> la page fonction choisie.
+  if (foncPicker) {
+    foncPicker = false;
+    foncBrowseSel = (foncPickerSel < foncNbPages) ? foncPickerSel : 0;
+    dessinerMenu();
+    return;
+  }
+
+  // v72f : NAVIGATEUR. Clic sur une page fonction -> retour a l'ACCUEIL
+  // (le double-clic, lui, ouvre le selecteur dedie).
   if (foncBrowse) {
     foncBrowse = false;
-    foncOriginePicker = false;
     page = PAGE_ACCUEIL;                    // 1re page du menu principal
     dessinerMenu();
     return;
@@ -809,8 +826,9 @@ void actionClic() {
   }
 
   if (pagePicker) {
-    if (pagePickerSelection >= NB_PAGES) {    // v72f : nouvelle ligne du bas
-      ouvrirNavigateurFonctions(true);        // -> navigateur de fonctions
+    if (pagePickerSelection >= NB_PAGES) {    // v72m : ligne PLEIN ECRAN
+      ouvrirNavigateurFonctions();            // construit la liste des pages
+      ouvrirFoncPicker();                     // -> selecteur dedie
       dessinerMenu();
       return;
     }
@@ -1000,8 +1018,18 @@ void actionClic() {
     if (page == PAGE_JOURNAL)
       return;                                  // Page de lecture : statique
     if (page == PAGE_ALERTES) {
-      // v72g : le clic ouvre les REGLAGES de la fonction choisie (alerte en
-      // cours ou ligne du journal). Les cales n'ont aucun reglage.
+      // v72m : le 1er clic active le mode CHOIX (l'encodeur passe alors du
+      // defilement des pages au choix des lignes) ; le clic suivant ouvre
+      // les REGLAGES de la fonction choisie. Les cales n'ont aucun reglage.
+      if (!alertesChoix) {
+        byte l[33];
+        if (alertesListe(l) + min(journalAlarmesNombre(), (byte)4)) {
+          alertesChoix = true;
+          alertesSelection = 0;
+          majPageAlertes();
+        }
+        return;
+      }
       byte liste[33];
       byte nbA = alertesListe(liste);
       byte nbj = journalAlarmesNombre();
@@ -1140,6 +1168,19 @@ void actionTourner(int crans) {
     return;
   }
 
+  // v72m : selecteur dedie — l'encodeur y fait defiler les pages fonction
+  if (foncPicker) {
+    if (foncNbPages) {
+      byte ancienne = foncPickerSel;
+      foncPickerSel = ((foncPickerSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
+      if (ancienne != foncPickerSel) {
+        ajusterFenetreFoncPicker();
+        dessinerFoncPicker();
+      }
+    }
+    return;
+  }
+
   // v72f : navigateur de fonctions
   if (foncBrowse) {
     if (foncNbPages) {
@@ -1247,10 +1288,10 @@ void actionTourner(int crans) {
     return;
   }
 
-  // v72g : page ALERTES — l'encodeur fait defiler les lignes choisissables
-  // (alertes en cours, puis le journal visible). S'il n'y a rien a choisir,
-  // la rotation retombe sur le defilement des pages (bloc plus bas).
-  if (!profondeur && page == PAGE_ALERTES) {
+  // v72m : page ALERTES — la rotation ne fait defiler les lignes qu'APRES
+  // un clic (mode choix). Sinon elle retombe sur le defilement des pages
+  // (bloc plus bas) et ne bloque plus le 1er etage des menus.
+  if (!profondeur && page == PAGE_ALERTES && alertesChoix) {
     byte liste[33];
     byte nbA = alertesListe(liste);
     byte total = nbA + min(journalAlarmesNombre(), (byte)4);
@@ -1276,6 +1317,7 @@ void actionTourner(int crans) {
       premiereLigneAlarmes = 0;
     }
     alertesSelection = 0;               // v72g : selection remise a zero
+    alertesChoix = false;               // v72m : mode choix quitte aussi
     profondeur = 0;
     edition = false;
     pageSpecialActive = false;
@@ -1379,13 +1421,7 @@ void dessinerBadgeMemoire() {
     tft.setCursor(10, 8);
     tft.print(page + 1);
   }
-  dessinerTriangleAlerte();
-  tft.fillRect(211, 3, 26, 26, violet);
-  tft.drawRect(211, 3, 26, 26, 0xD6BF);
-  tft.setTextSize(2);
-  tft.setTextColor(0xFFFF, violet);
-  tft.setCursor(218, 8);
-  tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
+  dessinerCarresDroite();              // v72m : les 2 carres de droite partages
 }
 
 // v72k : le carre ALARME de l'entete, regles unifiees :
@@ -1402,33 +1438,47 @@ void dessinerTriangleAlerte() {
   bool mute  = actives && alerte && silenceAlarmeJusquaNouvelle;
   if (sonne || mute) {
     // Alerte en cours : aucun fond, uniquement le triangle rouge
-    tft.fillRect(182, 3, 26, 26, C_PANNEAU);
-    tft.drawRect(182, 3, 26, 26, C_ROUGE);
-    tft.fillTriangle(206, 11, 195, 24, 206, 24, C_ROUGE);
+    tft.fillRect(184, 5, 22, 22, C_PANNEAU);
+    tft.drawRect(184, 5, 22, 22, C_ROUGE);
+    tft.fillTriangle(203, 13, 194, 24, 203, 24, C_ROUGE);
     if (mute) {                    // barre diagonale = son coupe
-      tft.drawLine(194, 23, 207, 10, 0x0000);
-      tft.drawLine(195, 24, 207, 12, 0x0000);
+      tft.drawLine(193, 23, 204, 12, 0x0000);
+      tft.drawLine(194, 24, 204, 13, 0x0000);
     }
   } else if (actives) {
-    tft.fillRect(182, 3, 26, 26, C_VERT);
-    tft.drawRect(182, 3, 26, 26, 0xD6BF);
+    tft.fillRect(184, 5, 22, 22, C_VERT);
+    tft.drawRect(184, 5, 22, 22, 0xD6BF);
     tft.setTextSize(2);
     tft.setTextColor(0x0000, C_VERT);
-    tft.setCursor(189, 8);
+    tft.setCursor(191, 10);
     tft.print('A');
   } else {
     // Alarme generale desactivee : croix rouge (plus de lettre R)
-    tft.fillRect(182, 3, 26, 26, C_PANNEAU);
-    tft.drawRect(182, 3, 26, 26, C_ROUGE);
-    for (int i = 0; i < 15; i++) {
-      tft.drawPixel(187 + i, 8 + i, C_ROUGE);
-      tft.drawPixel(201 - i, 8 + i, C_ROUGE);
+    tft.fillRect(184, 5, 22, 22, C_PANNEAU);
+    tft.drawRect(184, 5, 22, 22, C_ROUGE);
+    for (int i = 0; i < 13; i++) {
+      tft.drawPixel(189 + i, 9 + i, C_ROUGE);
+      tft.drawPixel(201 - i, 9 + i, C_ROUGE);
     }
   }
   if (causePositif()) {            // mini-carre BLEU (1/4 du carre), toujours
-    tft.fillRect(195, 16, 13, 13, C_BLEU);
-    tft.drawRect(195, 16, 13, 13, 0xFFFF);
+    tft.fillRect(195, 16, 11, 11, C_BLEU);
+    tft.drawRect(195, 16, 11, 11, 0xFFFF);
   }
+}
+
+// v72m : les 2 carres d'indication de DROITE (alarme + memoire), reduits a
+// 22x22 pour laisser la place a la popup d'alarme. Partages par le bandeau,
+// la popup d'alarme et la page PLEIN ECRAN.
+void dessinerCarresDroite() {
+  const uint16_t violet = 0x781F;
+  dessinerTriangleAlerte();
+  tft.fillRect(214, 5, 22, 22, violet);
+  tft.drawRect(214, 5, 22, 22, 0xD6BF);
+  tft.setTextSize(2);
+  tft.setTextColor(0xFFFF, violet);
+  tft.setCursor(220, 10);
+  tft.print(modeActuel == 0 ? 'B' : (modeActuel == 1 ? '1' : '2'));
 }
 
 void dessinerBandeau(const char* titre, void (*icone)(int, int, uint16_t), uint16_t coulIcone) {
@@ -1666,8 +1716,8 @@ void dessinerPopUpAlarme() {
   // d'en-tete, sur TOUTES les pages (accueil, menus, sous-menus, lecture),
   // au-dessus de tout. Pur repere visuel : aucun clic ne la concerne.
   const uint16_t fondRouge = 0x6000;
-  tft.fillRect(0, 0, 240, 34, fondRouge);
-  tft.drawRect(0, 0, 240, 34, C_JAUNE);
+  tft.fillRect(0, 0, 181, 34, fondRouge);      // v72m : les 2 carres restent visibles
+  tft.drawRect(0, 0, 181, 34, C_JAUNE);
   tft.fillTriangle(14, 5, 3, 24, 25, 24, C_JAUNE);
   tft.fillRect(13, 11, 2, 6, 0x0000);
   tft.fillRect(13, 19, 2, 2, 0x0000);
@@ -1680,7 +1730,7 @@ void dessinerPopUpAlarme() {
   tft.setTextColor(C_JAUNE, fondRouge);
   char hs[9];
   snprintf(hs, sizeof(hs), "%02u:%02u:%02u", (unsigned)d.heure, (unsigned)d.minute, (unsigned)d.seconde);
-  tft.setCursor(186, 5);
+  tft.setCursor(124, 6);                       // v72m : heure repliee dans la barre
   tft.print(hs);
   // v70 : les pastilles passent sur la ligne du BAS (le haut porte le titre
   // et l'heure). Toutes en taille 1, hauteur 12 : la derniere alerte
@@ -1691,12 +1741,19 @@ void dessinerPopUpAlarme() {
     if (estCale && !(caleBab || caleTri)) continue;
     if (!estCale && !enAlerte(p - 1)) continue;
     bool recente = (estCale && alerteRecente == 0) || (!estCale && alerteRecente == p);
-    char texte[12];
+    char texte[22];
     if (estCale) strcpy(texte, "CALE");
     else lireNomInstrument(p - 1, texte, sizeof(texte));
+    // v72m : la pastille de la derniere alerte porte aussi la VALEUR
+    if (recente && !estCale) {
+      char nb2[10];
+      dtostrf(valeurInstrument(p - 1), 1, decimalesInstrument(p - 1), nb2);
+      strncat(texte, " ", sizeof(texte) - strlen(texte) - 1);
+      strncat(texte, nb2, sizeof(texte) - strlen(texte) - 1);
+    }
     int largChip = strlen(texte) * 6 + 8;
     int h = 12;
-    if (x + largChip > 236) { x = 6; y += hLigne + 2; hLigne = 0; }
+    if (x + largChip > 178) { x = 6; y += hLigne + 2; hLigne = 0; }
     if (y + h > 34) break;                       // Une seule zone : la barre
     if (recente) {
       tft.fillRect(x, y, largChip, h, C_JAUNE);
@@ -1714,6 +1771,7 @@ void dessinerPopUpAlarme() {
     x += largChip + 4;
     if (h > hLigne) hLigne = h;
   }
+  dessinerCarresDroite();                      // v72m : redessines a cote de la popup
 }
 
 void dessinerBoutonPopupMemoire(byte k) {   // Un seul bouton MEM (rotation)
@@ -2278,6 +2336,7 @@ byte journalDebutAlertes = 0;          // 1re entree visible du journal
 unsigned long tScrollJournal = 0;      // Timer du defilement automatique
 uint16_t empreinteJournalAlertes = 0;  // Hash (nb entrees + debut) -> redessin
 byte alertesSelection = 0;             // v72g : ligne choisie (alertes puis journal)
+bool alertesChoix = false;             // v72m : mode choix actif (apres un clic)
 
 // Une ligne du journal : "14:32:05  VENT  25,3 nd" (+ '<' si sous le seuil)
 void dessinerLigneJournalAlerte(byte i, int y) {
@@ -2337,6 +2396,7 @@ void dessinerPageAlertes() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
+  alertesChoix = false;                // v72m : chaque affichage complet repart neutre
   dessinerBandeau(TT_ALERTES, dessinerIconeAlarme, C_ROSE);
   byte liste[33];
   byte nb = alertesListe(liste);
@@ -2375,7 +2435,7 @@ void dessinerPageAlertes() {
   tScrollJournal = millis();
   empreinteJournalAlertes = 0xFFFF;      // Force le dessin de la zone journal
   majPageAlertes();
-  dessinerAide(F("Tourner: choisir | Clic: reglages | LONG: accueil"));
+  dessinerAide(F("Clic: choisir | Tourner: pages | LONG: accueil"));
 }
 
 void majPageAlertes() {
@@ -2422,6 +2482,8 @@ void majPageAlertes() {
   byte total = nb + jvis;
   if (total && alertesSelection >= total) alertesSelection = 0;
   static byte selPrecedente = 255;
+  static bool etaitChoix = false;      // v72m : retrace les lignes au changement de mode
+  if (etaitChoix != alertesChoix) { etaitChoix = alertesChoix; selPrecedente = 255; }
   if (selPrecedente != alertesSelection) {
     if (selPrecedente < nb) {
       dessinerLigneAlerte(liste[selPrecedente], 54 + selPrecedente * 32);
@@ -2437,7 +2499,7 @@ void majPageAlertes() {
     }
     selPrecedente = alertesSelection;
   }
-  if (total) {
+  if (total && alertesChoix) {         // v72m : cadre seulement en mode choix
     int y, hb;
     if (alertesSelection < nb) { y = 54 + alertesSelection * 32 - 2; hb = 30; }
     else { byte k = alertesSelection - nb; y = 164 + k * 14 - 1; hb = 16; }
@@ -3098,6 +3160,13 @@ void dessinerIconePageMini(byte p, int x, int y, uint16_t c, uint16_t fond) {
       tft.drawRect(x + 1, y + 1, 10, 10, c);
       tft.drawFastVLine(x + 6, y + 1, 11, c); // dos du livre
       break;
+    case NB_PAGES:                            // v72m : PLEIN ECRAN (4 fleches)
+      tft.drawRect(x + 4, y + 4, 5, 4, c);    // petit cadre central
+      tft.drawLine(x + 1, y + 1, x + 4, y + 4, c);
+      tft.drawLine(x + 11, y + 1, x + 8, y + 4, c);
+      tft.drawLine(x + 1, y + 10, x + 4, y + 7, c);
+      tft.drawLine(x + 11, y + 10, x + 8, y + 7, c);
+      break;
     default:                                  // REGLAGES : engrenage fin
       tft.drawCircle(x + 6, y + 6, 4, c);
       tft.drawFastVLine(x + 6, y, 2, c);
@@ -3148,12 +3217,25 @@ void construirePagesFonctions() {
   if (foncBrowseSel >= foncNbPages) foncBrowseSel = 0;
 }
 
-void ouvrirNavigateurFonctions(bool depuisPicker) {
+void ouvrirNavigateurFonctions() {
   fermerEcrans();                       // ferme pickers/menus/popups
-  foncOriginePicker = depuisPicker;     // v72i : retenu pour le double-clic
   construirePagesFonctions();
   foncBrowse = true;
   foncBrowseSel = 0;
+  foncPicker = false;
+  foncPickerSel = 0;
+  foncPickerFenetre = 0;
+}
+
+// v72m : SELECTEUR DE PAGES DEDIE au navigateur (restaure). La ligne PLEIN
+// ECRAN du selecteur principal y mene, le double-clic de la page fonction y
+// revient, et son propre double-clic ramene au selecteur principal.
+void ouvrirFoncPicker() {
+  if (!foncNbPages) construirePagesFonctions();
+  foncPicker = true;
+  foncPickerSel = (foncBrowseSel < foncNbPages) ? foncBrowseSel : 0;
+  foncPickerFenetre = 0;
+  ajusterFenetreFoncPicker();
 }
 
 // v72h : BARRE DE PROGRESSION grande taille de la page fonction. Meme
@@ -3180,6 +3262,18 @@ void dessinerBarreFonction(byte ins, int x, int y, int w, int h) {
   if (posActif) tft.fillRect(x + w - 2, y - 1, 2, h + 2, C_BLEU);
 }
 
+// v72m : heure en GRAND au-dessus de la carte de la page fonction (plus de
+// bandeau). Rafraichie a chaque passe, complete ou non (1 fois par seconde).
+void majHeurePageFonction() {
+  char hs[9];
+  snprintf(hs, sizeof(hs), "%02u:%02u:%02u", (unsigned)d.heure, (unsigned)d.minute, (unsigned)d.seconde);
+  tft.fillRect(0, 0, 152, 34, C_NUIT);
+  tft.setTextSize(3);
+  tft.setTextColor(C_BLANC, C_NUIT);
+  tft.setCursor(10, 6);
+  tft.print(hs);
+}
+
 // Page PLEIN ECRAN d'une fonction — v72h : refonte graphique dans le style
 // des CARTES de l'accueil principal (panneau arrondi, bord d'alerte, barre
 // de progression, MIN/MAX, moyennes), avec plus d'espacement.
@@ -3198,12 +3292,11 @@ void dessinerPageFonction(bool complet) {
   bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
   if (complet) {
     tft.fillScreen(C_NUIT);
-    char nom[14];
-    lireNomInstrument(ins, nom, sizeof(nom));
-    dessinerBandeau(nom, dessinerIconeGauge, C_TURQ);
+    dessinerCarresDroite();           // v72m : plus de bandeau, juste les carres
     // --- Carte principale, style accueil, bords 8..232 / 40..218 ---
     tft.fillRoundRect(8, 40, 224, 178, 7, C_PANNEAU);
   }
+  majHeurePageFonction();             // v72m : heure en grand, a chaque passe
   // Le cadre suit l'etat d'alerte meme entre deux rafraichissements complets
   tft.drawRoundRect(8, 40, 224, 178, 7, alerte ? C_ROUGE : C_LIGNE);
   char us[8];
@@ -3289,7 +3382,58 @@ void dessinerPageFonction(bool complet) {
   tft.setTextSize(1);
   tft.setTextColor(C_GRIS, C_PANNEAU);
   tft.setCursor(16, 206);
-  tft.print(F("CLIC ACCUEIL  2xCLIC RETOUR"));
+  tft.print(F("CLIC ACCUEIL  2xCLIC PAGES FONCTION"));
+}
+
+// --- Selecteur de pages DEDIE au navigateur (restaure v72m) ------------
+void ajusterFenetreFoncPicker() {
+  while (foncPickerSel < foncPickerFenetre) foncPickerFenetre--;
+  while (foncPickerSel > foncPickerFenetre + 7) foncPickerFenetre++;
+}
+
+void dessinerLigneFoncPicker(byte i) {
+  if (i >= foncNbPages) return;
+  int y = 34 + i * 24 - foncPickerFenetre * 24;
+  bool sel = (i == foncPickerSel);
+  uint16_t bg = sel ? C_SELECT : C_PANNEAU;
+  tft.fillRoundRect(7, y, 226, 20, 4, bg);
+  if (sel) tft.drawRoundRect(7, y, 226, 20, 4, C_JAUNE);
+  byte ins = foncPage[i];
+  // pastille du groupe : vert = principal, orange = secondaire
+  bool vert = (masqueAccueil[modeActuel] & (1UL << ins)) != 0;
+  tft.fillRoundRect(12, y + 3, 20, 14, 3, vert ? C_VERT_FIXE : C_ORANGE_FIXE);
+  tft.setTextSize(1);
+  tft.setTextColor(0x0000, vert ? C_VERT_FIXE : C_ORANGE_FIXE);
+  tft.setCursor(19, y + 7);
+  tft.print(i + 1);
+  char nom[14];
+  lireNomInstrument(ins, nom, sizeof(nom));
+  tft.setTextColor(sel ? C_SEL_TXT : C_BLANC, bg);
+  tft.setCursor(42, y + 7);
+  tft.print(nom);
+  float v = valeurInstrument(ins);
+  char vs[10];
+  dtostrf(v, 0, decimalesInstrument(ins), vs);
+  // v72h : valeur en BLEU quand le seuil positif est atteint
+  tft.setTextColor(enAlerte(ins) ? C_ROUGE
+                   : (seuilPosAtteint(ins) ? C_BLEU : C_TURQ), bg);
+  tft.setCursor(168, y + 7);
+  tft.print(vs);
+}
+
+void dessinerFoncPicker() {
+  appliquerTheme(themeActuel);
+  tft.setFont(NULL);
+  tft.fillScreen(C_NUIT);
+  tft.fillRect(0, 0, 240, 28, C_PANNEAU);
+  tft.setTextSize(2);
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(22, 6);
+  tft.print(F("PAGES FONCTION"));
+  dessinerBadgeMemoire();
+  byte premier = foncPickerFenetre;
+  for (byte i = premier; i < foncNbPages && i < premier + 8; i++)
+    dessinerLigneFoncPicker(i);
 }
 
 void dessinerMenuFond() {
@@ -3300,6 +3444,7 @@ void dessinerMenuFond() {
   if (popupMemoire) { dessinerPopupMemoire(); return; }   // correctif v59
   if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
   if (homePicker) { dessinerPickerAccueil(); return; }
+  if (foncPicker) { dessinerFoncPicker(); return; }         // v72m : selecteur dedie
   if (foncBrowse) { dessinerPageFonction(true); return; }   // v72f
   if (mareeOuvert) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
   if (!profondeur && page == PAGE_ALERTES) { dessinerPageAlertes(); return; }
@@ -3735,7 +3880,7 @@ void dessinerLigneSelectionPage(byte i) {
   if (i >= NB_PAGES) {                    // v72f : la ligne du bas
     tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg);
     tft.setCursor(32, y + 5);
-    tft.print(F("FONCTIONS"));
+    tft.print(F("PLEIN ECRAN"));
     tft.setTextColor(sel ? C_SEL_TXT : C_GRIS, bg);
     tft.setCursor(212, y + 5);
     tft.print(F(">"));

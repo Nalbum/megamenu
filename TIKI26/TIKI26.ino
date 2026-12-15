@@ -284,7 +284,6 @@ void loop() {
         ecranNoir = true;
         popupEtaitVisible = false;
       } else {
-        bool etaitNavigateur = foncBrowse;    // v72i : etat AVANT fermeture
         fermerEcrans();
         // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
         // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
@@ -294,11 +293,6 @@ void loop() {
           finSilenceAlarme = millis() + MS_SILENCE[courant->delaiSilence];
           alarmeAcquitee = true;
           page = PAGE_ALERTES;
-        } else if (page == PAGE_ACCUEIL && !etaitNavigateur) {
-          // v72f : clic long depuis l'ACCUEIL sans alarme -> NAVIGATEUR DE
-          // FONCTIONS. v72i : mais PAS si on y est deja (le clic long du
-          // navigateur ramene simplement a l'ACCUEIL).
-          ouvrirNavigateurFonctions(false);
         } else {
           page = PAGE_ACCUEIL;
         }
@@ -338,22 +332,15 @@ void loop() {
           homePicker = false;                       // -> retour au menu
           dessinerMenu();
         }
-      } else if (foncBrowse) {                      // v72f : navigateur fonctions
-        if (foncOriginePicker) {
-          // v72i : le double-clic remonte TOUJOURS d'un cran. Venu de la
-          // ligne FONCTIONS du selecteur principal -> on y retourne (ligne
-          // FONCTIONS presélectionnée).
-          foncBrowse = false;
-          foncOriginePicker = false;
-          pagePicker = true;
-          pagePickerSelection = NB_PAGES;
-          dessinerMenu();
-        } else {
-          // v72i : venu de l'ACCUEIL (clic long) -> retour ACCUEIL.
-          foncBrowse = false;
-          foncOriginePicker = false;
-          dessinerMenu();
-        }
+      } else if (foncPicker) {                      // v72m : selecteur dedie ->
+        foncBrowse = false;                         // le navigateur entier se
+        foncPicker = false;                         // referme : retour au
+        pagePicker = true;                          // selecteur principal
+        pagePickerSelection = NB_PAGES;             // (ligne PLEIN ECRAN
+        dessinerMenu();                             // preslectionnee)
+      } else if (foncBrowse) {                      // v72m : page fonction ->
+        ouvrirFoncPicker();                         // selecteur de pages dedie
+        dessinerMenu();
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         // v72f : remonte CRAN PAR CRAN comme dans les menus : la fiche
         // d'edition d'abord, puis la liste, puis la synthese.
@@ -535,7 +522,7 @@ void loop() {
       // Statique
     } else if (!profondeur && page == PAGE_ALERTES) {
       majPageAlertes();
-    } else if (foncBrowse) {
+    } else if (foncBrowse && !foncPicker) {
       dessinerPageFonction(false);    // v72f : valeur seule, 1 fois par seconde
     } else if (!profondeur && page == PAGE_ALARMES) {
       if (editionAlarme) {
