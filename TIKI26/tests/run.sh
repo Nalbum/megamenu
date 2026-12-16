@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 
 STUBS="tests/stubs"
-SRC="TIKI26.ino interface.cpp memoire.cpp capteurs.cpp journal.cpp"
+SRC="TIKI26.ino *.cpp"        # v73c : tous les modules du dossier
 
 pass=0
 fail=0

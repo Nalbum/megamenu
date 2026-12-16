@@ -9,9 +9,9 @@ Lancer tous les tests :
 
     tests/run.sh
 
-Chaque fichier `test_*.cpp` est compile avec les sources du firmware
-(TIKI26.ino, interface, memoire, capteurs, journal) et doit afficher
-`TOUS OK`.
+Chaque fichier `test_*.cpp` est compile avec TOUTES les sources du
+firmware (TIKI26.ino + les *.cpp du dossier : interface, ui_accueil,
+ui_alarmes, ui_maree, ui_journal, memoire, capteurs, journal).
 
 Ajouter un test : creer `tests/test_<sujet>.cpp` sur le modele des
 existants (harnais : stubs millis/delay/EEPROM + `CHK(cond, message)`),

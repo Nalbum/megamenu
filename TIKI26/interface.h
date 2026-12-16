@@ -92,10 +92,12 @@ extern const char* const NOM_VEILLE[] PROGMEM;
 extern const char* const NOM_SILENCE[] PROGMEM;
 extern const char* const NOM_PERIODES_GRAPPE[] PROGMEM;
 extern const char* const NOMS_PAGES[] PROGMEM;
+extern const byte PICKER_NB_LIGNES, PICKER_VISIBLES;   // picker affich. accueil
+#define JOURNAL_REGLAGES_LIGNES 4               // sous-menu du journal de bord
 extern const char TT_VEILLE[], TT_NAV[], TT_CONF[], TT_MODE[], TT_INSTR[],
                  TT_HORLOGE[], TT_ECRAN[], TT_SON[], TT_REGL[], TT_ALARMES[],
                  TT_ALERTES[], TT_INFOS[], TT_JOURNAL[], TT_CHOIXP[],
-                 TT_BOUTON[];
+                 TT_BOUTON[], TT_MAREE[], T_PACCUEIL[];
 extern const Menu* const PAGES[] PROGMEM;
 extern const int NB_PAGES;
 
@@ -251,10 +253,16 @@ void ouvrirFoncPicker();                  // v72m : selecteur dedie
 void dessinerCarresDroite();              // v72m : 2 carres d'indication de droite
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
+void dessinerIconePageMini(byte p, int x, int y, uint16_t c, uint16_t fond);
+void dessinerEcranSansFonctions();        // page ACCUEIL sans fonction active
+extern byte mareeChamp;                   // 0=h.ref 1=haut.ref 2=h.opp 3=haut.opp
+extern bool mareeEdition;                 // Edition de la case marée selectionnee
 void dessinerJournal();
 void majJournalBord();               // v72t : rafraichi si le contenu change
 extern byte journalReglagesSel;      // v72u : ligne choisie dans ce sous-menu
 void dessinerJournalReglages();      // v72u
+void dessinerLigneJournalReglages(byte k);  // v73c : une ligne du sous-menu
+void validerJournalReglages();       // v73c : valide la ligne (defini en ui_journal.cpp)
 void dessinerSelectionPagePrincipale();
 void dessinerLigneSelectionPage(byte i);
 void dessinerPickerAccueil();
