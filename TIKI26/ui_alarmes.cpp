@@ -26,7 +26,7 @@ byte alertesListe(byte* liste) {
 void dessinerCompteurPageAlertes(byte nbAlertes) {
   byte surveillees = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)
-    if (((courant->masqueFonctions) & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillees++;
+    if (((courant->masqueFonctions) & (1ULL << i)) && (courant->alarmesMasque & (1ULL << i))) surveillees++;
   tft.fillRect(0, 38, 240, 14, C_NUIT);
   tft.setTextSize(1);
   tft.setTextColor(nbAlertes ? C_ROUGE : C_MENTHE, C_NUIT);
@@ -79,7 +79,7 @@ void dessinerLigneAlerte(byte code, int y) {
   lireUniteInstrument(code, un, sizeof(un));
   float v = valeurInstrument(code);
   float s = courant->seuilAlarme[code] / 10.0f;
-  bool seuilHaut = !(courant->seuilBasMasque & (1UL << code));
+  bool seuilHaut = !(courant->seuilBasMasque & (1ULL << code));
   tft.setTextSize(2);
   tft.setTextColor(C_ROUGE, C_PANNEAU);
   tft.setCursor(12, y + 2);
@@ -359,7 +359,7 @@ void majSyntheseAlarmes() {
   byte nb = compterBits32(causeAlarme());
   byte surveillances = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)
-    if (((courant->masqueFonctions) & (1UL << i)) && (courant->alarmesMasque & (1UL << i))) surveillances++;
+    if (((courant->masqueFonctions) & (1ULL << i)) && (courant->alarmesMasque & (1ULL << i))) surveillances++;
 
   tft.fillRect(18, 60, 200, 17, C_PANNEAU);
   tft.setTextSize(2);
@@ -435,8 +435,8 @@ byte nbLignesAlarmes() { return 4 + compterBits32(courant->masqueFonctions); }
 // alarmes, pastille rouge), 2) suivies POSITIVES (pastille bleue),
 // 3) non suivies (pastille grise) ; ordre stable dans chaque groupe.
 byte groupeAlarmeFonction(byte i) {
-  if (!(courant->alarmesMasque & (1UL << i))) return 2;   // Non suivie
-  return (courant->seuilPosMasque & (1UL << i)) ? 1 : 0;  // Positive / negative
+  if (!(courant->alarmesMasque & (1ULL << i))) return 2;   // Non suivie
+  return (courant->seuilPosMasque & (1ULL << i)) ? 1 : 0;  // Positive / negative
 }
 
 byte fonctionAlarmeTri(byte k) {
@@ -561,14 +561,14 @@ void dessinerLigneListeAlarme(byte ligne, int y) {
     tft.print(F("< RETOUR"));
   } else {
     byte i = fonctionDeLigneAlarme(ligne);
-    bool en = (courant->alarmesMasque & (1UL << i)) != 0;
+    bool en = (courant->alarmesMasque & (1ULL << i)) != 0;
     bool decl = enAlerte(i);
     bool posAt = seuilPosAtteint(i);
     uint16_t bg = sel ? C_SELECT : C_PANNEAU;
     tft.fillRoundRect(4, y, 232, HAUT_LIGNE - 2, 4, bg);
     // v72q : pastille d'etat — ROUGE = suivie (negatif), BLEU = suivie
     // positive, GRIS = non suivie (positive ou non).
-    tft.fillRect(10, y + 8, 8, 8, en ? ((courant->seuilPosMasque & (1UL << i)) ? C_BLEU : C_ROUGE) : C_GRIS);
+    tft.fillRect(10, y + 8, 8, 8, en ? ((courant->seuilPosMasque & (1ULL << i)) ? C_BLEU : C_ROUGE) : C_GRIS);
     tft.drawRect(10, y + 8, 8, 8, C_LIGNE);
     char nom[12], un[6];
     lireNomInstrument(i, nom, sizeof(nom));
@@ -697,10 +697,10 @@ void dessinerFicheAlarme() {
     tft.print(labels[k]);
     tft.setTextColor(pointe ? C_SEL_TXT : C_JAUNE, bg);
     tft.setCursor(143, y + 5);
-    if (k == 0)      tft.print((courant->alarmesMasque & (1UL << i)) ? F("ON") : F("OFF"));
-    else if (k == 1) tft.print((courant->seuilBasMasque & (1UL << i)) ? F("SOUS LE SEUIL") : F("AU-DESSUS"));
+    if (k == 0)      tft.print((courant->alarmesMasque & (1ULL << i)) ? F("ON") : F("OFF"));
+    else if (k == 1) tft.print((courant->seuilBasMasque & (1ULL << i)) ? F("SOUS LE SEUIL") : F("AU-DESSUS"));
     else if (k == 2) { dtostrf(courant->seuilAlarme[i] / 10.0f, 1, 1, v); tft.print(v); tft.print(' '); tft.print(un); }
-    else if (k == 3) tft.print((courant->seuilPosMasque & (1UL << i)) ? F("OUI") : F("NON"));
+    else if (k == 3) tft.print((courant->seuilPosMasque & (1ULL << i)) ? F("OUI") : F("NON"));
     else             tft.print(F("RETOUR LISTE"));
   }
   dessinerAideFicheAlarme();
@@ -733,14 +733,14 @@ void dessinerChampAlarme(byte champ) {
   tft.print(labels[champ]);
   tft.setTextColor(pointe ? C_SEL_TXT : C_JAUNE, bg);
   tft.setCursor(143, y + 5);
-  if (champ == 0)      tft.print((courant->alarmesMasque & (1UL << i)) ? F("ON") : F("OFF"));
-  else if (champ == 1) tft.print((courant->seuilBasMasque & (1UL << i)) ? F("SOUS LE SEUIL") : F("AU-DESSUS"));
+  if (champ == 0)      tft.print((courant->alarmesMasque & (1ULL << i)) ? F("ON") : F("OFF"));
+  else if (champ == 1) tft.print((courant->seuilBasMasque & (1ULL << i)) ? F("SOUS LE SEUIL") : F("AU-DESSUS"));
   else if (champ == 2) {
     char v[12], un[6];
     dtostrf(courant->seuilAlarme[i] / 10.0f, 1, 1, v);
     lireUniteInstrument(i, un, sizeof(un));
     tft.print(v); tft.print(' '); tft.print(un);
-  } else if (champ == 3) tft.print((courant->seuilPosMasque & (1UL << i)) ? F("OUI") : F("NON"));
+  } else if (champ == 3) tft.print((courant->seuilPosMasque & (1ULL << i)) ? F("OUI") : F("NON"));
   else                   tft.print(F("RETOUR LISTE"));
 }
 

@@ -114,7 +114,7 @@ int main(){
   }
   masqueAccueil[1] = 0; ordreAccueil[1][0] = 0;   // force la relecture
   charger();
-  CHK(EEPROM.read(0) == 36, "migration v35 : version finale 36");
+  CHK(EEPROM.read(0) == 37, "migration v35 : version finale 37 (chaine complete)");
   CHK(custom[0].volumeClic == 7, "migration v35 : reglages conserves");
   CHK(custom[0].masqueFonctions == 0x12345678UL, "migration v35 : masque fonctions conserve");
   CHK(custom[0].veille1 == 2, "migration v35 : veille1 conservee");

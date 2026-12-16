@@ -31,6 +31,8 @@ static bool  navigueVoile = true;        // alternance voile / moteur
 static float cibleVent = 12, cibleDirVent = 245, cibleCap = 210, cibleFond = 9;
 static float cibleTair = 17, ciblePatmo = 1015, cibleSoc = 62, cibleRpm = 0;
 static unsigned long msEtat = 0, msDernier = 0;
+static bool shorePower = false;          // 230 V a quai (bascule tres rare)
+static float ciblePond = 0, cibleXte = 0, cibleWpt = 6, cibleCpa = 0;
 
 static void basculerEtat(unsigned long ms) {   // toutes les 3 a 8 minutes
   if (ms - msEtat < 180000UL) return;
@@ -61,6 +63,10 @@ void passerelleTic() {
     d.humi = 75.0f; d.v200 = 12.6f; d.i200 = -1.0f; d.soc = 62.0f;
     d.tBat = 21.0f; d.tMot = 20.0f; d.tEau = 15.0f; d.tFri = 4.0f;
     d.logm = 0.0f; d.eauPot = 95.0f;
+    d.xte = 0.0f; d.wpt = 6.0f; d.barre = 0.0f; d.tauxRot = 0.0f; d.declMag = -2.3f;
+    d.conso = 0.0f; d.carbT = 120.0f; d.iCharg = 0.0f; d.pOnd = 0.0f;
+    d.uAC = 0.0f; d.uOnd = 0.0f; d.pAC = 0.0f;
+    d.nbAis = 0.0f; d.cpa = 0.0f; d.tcpa = 0.0f;
     return;
   }
   if (ms - msDernier < 250UL) return;         // 4 calculs/seconde suffisent
@@ -133,6 +139,39 @@ void passerelleTic() {
   cibleSoc = borne(cibleSoc + (d.i200 < -5.0f ? 0.5f : -0.3f) * dt / 60.0f, 35.0f, 97.0f);
   d.soc = approche(d.soc, cibleSoc, 0.02f);
   d.tBat = approche(d.tBat, 21.0f + (d.i200 < -5.0f ? 4.0f : 0.0f), 0.01f);
+
+  // ---- NAVIGATION ETENDUE (v75a) : XTE, waypoint, compas ----
+  if (alea() > 0.99f) cibleXte = 20.0f * alea();
+  d.xte = borne(approche(d.xte, cibleXte, 0.01f) + 0.4f * alea(), -20.0f, 20.0f);
+  d.wpt = errande(d.wpt, 0.05f * dt, 0.2f, 12.0f);
+  d.barre = navigueVoile
+    ? borne(approche(d.barre, borne(-angle * 0.5f, -45.0f, 45.0f), 0.05f) + alea(), -45.0f, 45.0f)
+    : approche(d.barre, 0.0f, 0.08f);
+  static float capPrec = 210.0f;
+  float dCap = d.cap - capPrec;
+  if (dCap > 180.0f) dCap -= 360.0f; else if (dCap < -180.0f) dCap += 360.0f;
+  capPrec = d.cap;
+  d.tauxRot = borne(dCap / (dt > 0.0f ? dt : 1.0f) + 4.0f * alea(), -40.0f, 40.0f);
+  d.declMag = -2.3f + 0.05f * alea();
+
+  // ---- ENERGIE ETENDUE (v75a) : conso, total carburant, chargeur, onduleur, 230 V ----
+  d.conso = d.moteur ? 1.5f + d.rpm / 1000.0f * 1.2f + 0.1f * alea() : 0.0f;
+  d.carbT = borne(d.carbT + d.conso * dt / 3600.0f, 0.0f, 500.0f);
+  d.iCharg = d.iPV;
+  if (alea() > 0.995f) ciblePond = ciblePond > 0.0f ? 0.0f : 300.0f + 600.0f * alea();
+  d.pOnd = approche(d.pOnd, ciblePond, 0.1f);
+  if (alea() > 0.998f) shorePower = !shorePower;
+  d.uAC = shorePower ? 230.0f + 3.0f * alea() : 0.0f;
+  d.uOnd = d.pOnd > 1.0f ? 228.0f + 2.0f * alea() : 0.0f;
+  d.pAC = d.uOnd > 0.0f ? d.pOnd : 0.0f;
+
+  // ---- AIS (v75a) : quelques cibles autour du mouillage ----
+  if (alea() > 0.99f) cibleCpa = cibleCpa > 0.0f ? 0.0f : 1.0f + 8.0f * alea();
+  d.nbAis = errande(d.nbAis, 0.4f * dt, 0.0f, 6.0f);
+  if (cibleCpa > 0.0f && d.nbAis >= 1.0f) {
+    d.cpa = errande(d.cpa, 0.3f * dt, 0.05f, 10.0f);
+    d.tcpa = errande(d.tcpa, 0.8f * dt, 1.0f, 60.0f);
+  } else { d.cpa = 0.0f; d.tcpa = 0.0f; }
 
   // ---- CONFORT / RESERVES : evolutions tres lentes ----
   d.tEau = approche(d.tEau, 15.0f + 1.5f * ensoleillement(), 0.005f);

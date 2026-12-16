@@ -73,6 +73,22 @@ const char IN_ISOL[]    PROGMEM = "COUR SOL";
 const char IN_IEOL[]    PROGMEM = "COUR EOL";
 const char IN_ROUTE[]   PROGMEM = "ROUTE";
 const char IN_VVRAI[]   PROGMEM = "VENTVRAI";
+// v75a : catalogue NMEA 2000 (15 nouveaux instruments)
+const char IN_XTE[]     PROGMEM = "XTE";
+const char IN_WPT[]     PROGMEM = "WAYPOINT";
+const char IN_BARRE[]   PROGMEM = "BARRE";
+const char IN_TAUX[]    PROGMEM = "TAUXROT";
+const char IN_DECL[]    PROGMEM = "DECLINA";
+const char IN_CONSO[]   PROGMEM = "CONSO";
+const char IN_CARBT[]   PROGMEM = "TOTCARB";
+const char IN_CHARG[]   PROGMEM = "CHARGEUR";
+const char IN_ONDUL[]   PROGMEM = "ONDULEUR";
+const char IN_UAC[]     PROGMEM = "AC ENTREE";
+const char IN_UOND[]    PROGMEM = "AC SORTIE";
+const char IN_PAC[]     PROGMEM = "PUISS AC";
+const char IN_AIS[]     PROGMEM = "AIS";
+const char IN_CPA[]     PROGMEM = "CPA";
+const char IN_TCPA[]    PROGMEM = "TCPA";
 
 const char UN_ND[]  PROGMEM = "nd";   const char UN_DG[]  PROGMEM = "dg";
 const char UN_M[]   PROGMEM = "m";    const char UN_C[]   PROGMEM = "C";
@@ -80,6 +96,8 @@ const char UN_V[]   PROGMEM = "V";    const char UN_A[]   PROGMEM = "A";
 const char UN_PC[]  PROGMEM = "%";    const char UN_W[]   PROGMEM = "W";
 const char UN_RPM[] PROGMEM = "rpm";  const char UN_BAR[] PROGMEM = "bar";
 const char UN_HPA[] PROGMEM = "hPa";  const char UN_NM[]  PROGMEM = "nm";
+const char UN_LH[]  PROGMEM = "L/h";  const char UN_L[]   PROGMEM = "L";
+const char UN_MIN[] PROGMEM = "min";
 
 const char UL_ND[]   PROGMEM = "nd";   const char UL_DG[]   PROGMEM = "dg";
 const char UL_M[]    PROGMEM = "m";    const char UL_C[]    PROGMEM = "C";
@@ -87,6 +105,8 @@ const char UL_VOLT[] PROGMEM = "Volt"; const char UL_AMP[]  PROGMEM = "Amp";
 const char UL_PC[]   PROGMEM = "%";    const char UL_WATT[] PROGMEM = "Watt";
 const char UL_RPM[]  PROGMEM = "tr/mn";const char UL_BAR[]  PROGMEM = "bar";
 const char UL_HPA[]  PROGMEM = "hPa";  const char UL_NM[]   PROGMEM = "milles";
+const char UL_LH[]   PROGMEM = "L/h";  const char UL_L[]    PROGMEM = "litres";
+const char UL_MIN[]  PROGMEM = "min";
 
 float lireVent()   { return d.vent;  }  float lireAngle()  { return d.angle; }
 float lireVitesse(){ return d.vitesse;}  float lireFond()   { return d.fond;  }
@@ -104,6 +124,14 @@ float lireLog()    { return d.logm;  }  float lireDeri()   { return d.derive;}
 float lireTBatt()  { return d.tBat;  }  float lireIPV()    { return d.iPV;   }
 float lireIEol()   { return d.iEol;  }  float lireRoute()  { return d.route; }
 float lireVVrai()  { return d.ventVrai; }
+float lireXte()    { return d.xte;    }  float lireWpt()   { return d.wpt;    }
+float lireBarre()  { return d.barre;  }  float lireTaux()  { return d.tauxRot;}
+float lireDecl()   { return d.declMag;}  float lireConso() { return d.conso;  }
+float lireCarbT()  { return d.carbT;  }  float lireCharg() { return d.iCharg; }
+float lireOndul()  { return d.pOnd;   }  float lireUAC()   { return d.uAC;    }
+float lireUOnd()   { return d.uOnd;   }  float lirePAC()   { return d.pAC;    }
+float lireAis()    { return d.nbAis;  }  float lireCpa()   { return d.cpa;    }
+float lireTcpa()   { return d.tcpa;   }
 
 typedef float (*LireFn)();
 
@@ -150,7 +178,23 @@ const Instrument INST[NB_FONCTIONS] PROGMEM = {
   {IN_ISOL,  UN_A,   UL_AMP,   1,     0,  -300,   300,  &lireIPV    },
   {IN_IEOL,  UN_A,   UL_AMP,   1,     0,  -300,   300,  &lireIEol   },
   {IN_ROUTE, UN_DG,  UL_DG,    0,  3600,     0,  3600,  &lireRoute  },
-  {IN_VVRAI, UN_ND,  UL_ND,    1,   300,     0,   600,  &lireVVrai  }
+  {IN_VVRAI, UN_ND,  UL_ND,    1,   300,     0,   600,  &lireVVrai  },
+  // --- v75a : catalogue NMEA 2000 (navigation, compas, moteur, energie, AC, AIS)
+  {IN_XTE,   UN_M,   UL_M,     1,   500, -1000,  1000,  &lireXte    },  // 129283
+  {IN_WPT,   UN_NM,  UL_NM,    1,     0,     0,  5000,  &lireWpt    },  // 129284/285
+  {IN_BARRE, UN_DG,  UL_DG,    0,   300,  -450,   450,  &lireBarre  },  // 127245
+  {IN_TAUX,  UN_DG,  UL_DG,    0,   300,  -900,   900,  &lireTaux   },  // 127251
+  {IN_DECL,  UN_DG,  UL_DG,    1,     0,  -300,   300,  &lireDecl   },  // 127258
+  {IN_CONSO, UN_LH,  UL_LH,    1,     0,     0,   500,  &lireConso  },  // 127497
+  {IN_CARBT, UN_L,   UL_L,     0,     0,     0,  9999,  &lireCarbT  },  // 127497 voyage
+  {IN_CHARG, UN_A,   UL_AMP,   1,     0,     0,  1000,  &lireCharg  },  // 127507
+  {IN_ONDUL, UN_W,   UL_WATT,  0,     0,     0,  5000,  &lireOndul  },  // 127509
+  {IN_UAC,   UN_V,   UL_VOLT,  0,  1800,     0,  3000,  &lireUAC    },  // 127747
+  {IN_UOND,  UN_V,   UL_VOLT,  0,  1800,     0,  3000,  &lireUOnd   },  // 127748
+  {IN_PAC,   UN_W,   UL_WATT,  0,     0,     0, 10000,  &lirePAC    },  // 127744
+  {IN_AIS,   UN_PC,  UL_PC,    0,     0,     0,   200,  &lireAis    },  // 129038/39 : nb cibles
+  {IN_CPA,   UN_M,   UL_M,     0,   500,     0, 10000,  &lireCpa    },  // CPA la plus proche
+  {IN_TCPA,  UN_MIN, UL_MIN,   0,    50,     0,  1200,  &lireTcpa   }   // TCPA (min)
 };
 
 // v70b : GARDE-FOU SUR TOUTES LES FONCTIONS INDEXEES. Un appel avec un index
@@ -322,18 +366,18 @@ bool silenceAlarmeJusquaNouvelle = false;
 unsigned long finSilenceAlarme = 0;
 bool alarmeAcquitee = false;
 int8_t alerteRecente = -1;
-uint32_t masqueAlarmePrecedent = 0;
+uint64_t masqueAlarmePrecedent = 0;
 
 // v74a : HYSTERESIS — une alarme declenchee reste ACCROCHEE tant que la
 // valeur n'est pas rentree de 10 % au-dela du seuil. Une valeur qui oscille
 // au ras du seuil ne fait plus sonner/eteindre l'alarme en rafale.
-static uint32_t alertesAccrochees = 0;
+static uint64_t alertesAccrochees = 0;
 
 void reinitialiserHysteresis() { alertesAccrochees = 0; }
 
 bool enAlerte(byte i) {
   if (i >= NB_FONCTIONS) return false;
-  uint32_t bit = 1UL << i;
+  uint64_t bit = 1ULL << i;
   if (!(courant->masqueFonctions & bit)) { alertesAccrochees &= ~bit; return false; }
   if (!(courant->alarmesMasque & bit))   { alertesAccrochees &= ~bit; return false; }
   // v72r : POSITIF coche = l'alarme change de SENS pour cette fonction :
@@ -365,9 +409,9 @@ int8_t tendanceInstrument(byte i) {
   return 0;
 }
 
-uint32_t causeAlarme() {           // Un bit par fonction, SANS les cales
-  uint32_t m = 0;
-  for (byte i = 0; i < NB_FONCTIONS; i++) if (enAlerte(i)) m |= (1UL << i);
+uint64_t causeAlarme() {           // Un bit par fonction, SANS les cales
+  uint64_t m = 0;
+  for (byte i = 0; i < NB_FONCTIONS; i++) if (enAlerte(i)) m |= (1ULL << i);
   return m;
 }
 
@@ -379,16 +423,16 @@ uint32_t causeAlarme() {           // Un bit par fonction, SANS les cales
 // ---------------------------------------------------------------------------
 bool seuilPosAtteint(byte i) {
   if (i >= NB_FONCTIONS) return false;
-  if (!(courant->masqueFonctions & (1UL << i))) return false; // Fonction desactivee
-  if (!(courant->seuilPosMasque & (1UL << i))) return false;  // Positif non active
+  if (!(courant->masqueFonctions & (1ULL << i))) return false; // Fonction desactivee
+  if (!(courant->seuilPosMasque & (1ULL << i))) return false;  // Positif non active
   float seuil = courant->seuilAlarme[i] / 10.0f;
   float v = valeurInstrument(i);
-  return (courant->seuilBasMasque & (1UL << i)) ? (v > seuil) : (v < seuil);
+  return (courant->seuilBasMasque & (1ULL << i)) ? (v > seuil) : (v < seuil);
 }
 
-uint32_t causePositif() {          // Un bit par fonction au seuil positif
-  uint32_t m = 0;
-  for (byte i = 0; i < NB_FONCTIONS; i++) if (seuilPosAtteint(i)) m |= (1UL << i);
+uint64_t causePositif() {          // Un bit par fonction au seuil positif
+  uint64_t m = 0;
+  for (byte i = 0; i < NB_FONCTIONS; i++) if (seuilPosAtteint(i)) m |= (1ULL << i);
   return m;
 }
 

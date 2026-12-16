@@ -22,7 +22,7 @@ const byte AUX_MAGIC = 0xD7;
 const int EEPROM_ADDR_GLOB = 2960;   // 11 octets : fusibles, feux, mode, horloge
 const byte GLOB_MAGIC = 0xDB;
 
-const int EEPROM_ADDR_ROT = 2980;    // sig + 3 masques 32 bits + defile + periode
+const int EEPROM_ADDR_ROT = 610;     // v75a : sig + 3 masques 64 bits + defile + periode
 const byte ROT_MAGIC = 0xD8;
 
 // ---- Instantanes des moyennes : 4 emplacements tournants ----
@@ -60,10 +60,10 @@ void rafraichirCRC() {
 }
 const int  TAILLE_SLOT_MOY = 264;    // sizeof(InstantaneMoyennes) = 258 < 264
 
-const uint32_t MASQUE_ACCUEIL_DEFAUT  = (1UL<<0) | (1UL<<2) | (1UL<<3) | (1UL<<6);
-const uint32_t MASQUE_ACCUEIL2_DEFAUT = (1UL<<4) | (1UL<<5) | (1UL<<8) | (1UL<<10);
-uint32_t masqueAccueil[3]  = {MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT};
-uint32_t masqueAccueil2[3] = {MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT};
+const uint64_t MASQUE_ACCUEIL_DEFAUT  = (1ULL<<0) | (1ULL<<2) | (1ULL<<3) | (1ULL<<6);
+const uint64_t MASQUE_ACCUEIL2_DEFAUT = (1ULL<<4) | (1ULL<<5) | (1ULL<<8) | (1ULL<<10);
+uint64_t masqueAccueil[3]  = {MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT,  MASQUE_ACCUEIL_DEFAUT};
+uint64_t masqueAccueil2[3] = {MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT, MASQUE_ACCUEIL2_DEFAUT};
 // v72 : ordre des cases de chaque groupe (255 = ordre automatique par indice)
 // v72e : 4 rangs pour le groupe VERT, 8 rangs pour le groupe ORANGE.
 uint8_t ordreAccueil[3][4]  = {{255,255,255,255},{255,255,255,255},{255,255,255,255}};
@@ -87,13 +87,13 @@ Params parametresUsine() {
   p.modePompe = 0;
   p.alarmesActives = 1;
   p.delaiSilence = 1;
-  p.alarmesMasque   = (1UL<<0) | (1UL<<3) | (1UL<<6);
-  p.seuilBasMasque  = (1UL<<3) | (1UL<<6);
-  for (byte a = 0; a < 32; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
+  p.alarmesMasque   = (1ULL<<0) | (1ULL<<3) | (1ULL<<6);
+  p.seuilBasMasque  = (1ULL<<3) | (1ULL<<6);
+  for (byte a = 0; a < NB_FONCTIONS; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
   p.ledOn = 1;  p.ledForce = 5;
   p.volumeClic = 4;  p.volumeAlarme = 7;  p.sonClic = 1;
   p.lumiere = 8;  p.veille = 1;         // v72d : extinction +30 s apres l'ecran de veille
-  p.masqueFonctions = 0xFFFFFFFFUL; // v72 : usine = TOUTES les fonctions actives
+  p.masqueFonctions = 0xFFFFFFFFFFFFFFFFULL; // v75a : usine = TOUTES les fonctions (47)
   p.clicMs = 8;                     // Clic bref par defaut
   p.tresLong = 15;                  // v62 : clic long 1,5 s par defaut (1-3 s)
   // v63 : sons individuels par geste (voir memoire.h pour les unites)
@@ -160,15 +160,81 @@ void etendreParams12vers32(Params &p, const int16_t seuils12[12],
                            uint16_t masque12, uint16_t bas12) {
   for (byte a = 0; a < 12; a++) {
     p.seuilAlarme[a] = seuils12[a];
-    if (masque12 & (1U << a))  p.alarmesMasque  |= (1UL << a);
-    if (bas12 & (1U << a))     p.seuilBasMasque |= (1UL << a);
+    if (masque12 & (1U << a))  p.alarmesMasque  |= (1ULL << a);
+    if (bas12 & (1U << a))     p.seuilBasMasque |= (1ULL << a);
   }
-  for (byte a = 12; a < 32; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
+  for (byte a = 12; a < NB_FONCTIONS; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
+}
+
+// v75a : les fonctions 32..46 n'existaient pas avant v37 -> seuils d'usine.
+void completerSeuilsEtendus(Params &p) {
+  for (byte a = 32; a < NB_FONCTIONS; a++) p.seuilAlarme[a] = seuilDefautInstrument(a);
+}
+
+// v75a : conversion grille v36 -> Params v37 (48 seuils, masques 64 bits).
+void convertirParamsV36(const LegacyParamsV36 &ancien, Params &nouveau) {
+  memset(&nouveau, 0, sizeof(nouveau));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  completerSeuilsEtendus(nouveau);
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  nouveau.masqueFonctions = ancien.masqueFonctions;
+  nouveau.clicMs = ancien.clicMs;  nouveau.miLong = ancien.miLong;
+  nouveau.tresLong = ancien.tresLong;
+  nouveau.dblFenetre = ancien.dblFenetre;  nouveau.clicFreq = ancien.clicFreq;
+  nouveau.dblDuree = ancien.dblDuree;      nouveau.dblFreq = ancien.dblFreq;
+  nouveau.longDuree = ancien.longDuree;    nouveau.longFreq = ancien.longFreq;
+  nouveau.alrmDuree = ancien.alrmDuree;    nouveau.alrmFreq = ancien.alrmFreq;
+  nouveau.dblVolume = ancien.dblVolume;    nouveau.longVolume = ancien.longVolume;
+  nouveau.veille1 = ancien.veille1;
+  nouveau.seuilPosMasque = ancien.seuilPosMasque;
+  normaliserParams(nouveau);
+}
+
+// v75a : l'AUX change de layout (masques 64 bits : 61 o au lieu de 49 o) ET
+// d'adresse (les grilles grandissent). Recopie l'ancien layout (magic + 3x4
+// masques + 3x4 ordres + 3x8 ordre2) vers le nouveau, quelles que soient les
+// adresses source/destination.
+static void migrerAuxDepuis(int oldAux) {
+  if (EEPROM.read(oldAux) != AUX_MAGIC) return;
+  for (byte i = 0; i < 3; i++) {
+    uint32_t m32;
+    EEPROM.get(oldAux + 1 + i*4, m32);
+    masqueAccueil[i] = m32;                       // RAM : prete pour la suite
+    EEPROM.put(EEPROM_ADDR_AUX + 1 + i*8, (uint64_t)m32);
+    for (byte k = 0; k < 4; k++) {
+      byte o = EEPROM.read(oldAux + 13 + i*4 + k);
+      if (o >= NB_FONCTIONS) o = 255;
+      ordreAccueil[i][k] = o;
+      EEPROM.update(EEPROM_ADDR_AUX + 25 + i*4 + k, o);
+    }
+    for (byte k = 0; k < 8; k++) {
+      byte o = EEPROM.read(oldAux + 25 + i*8 + k);
+      if (o >= NB_FONCTIONS) o = 255;
+      ordreAccueil2[i][k] = o;
+      EEPROM.update(EEPROM_ADDR_AUX + 37 + i*8 + k, o);
+    }
+  }
+  EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
 }
 
 void convertirParamsV28(const LegacyParamsV28 &ancien, Params &nouveau) {
-  memset(&nouveau, 0, sizeof(nouveau));   // La grille 32 fonctions est plus grande
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV28));
+  memset(&nouveau, 0, sizeof(nouveau));   // La grille 48 fonctions est plus grande
+  nouveau.modePompe = ancien.modePompe;   nouveau.eclairage = ancien.eclairage;
+  nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
   nouveau.delaiSilence = 1;
   nouveau.masqueFonctions = 0x00000FFF;   // Les 12 fonctions historiques
   nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
@@ -226,7 +292,21 @@ void convertirParamsV29(const LegacyParamsV29 &ancien, Params &nouveau) {
 // masqueFonctions est repris de l'ancienne zone GLOBAUX (voir migrer...V30).
 void convertirParamsV31(const LegacyParamsV31 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV31));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  completerSeuilsEtendus(nouveau);
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  nouveau.masqueFonctions = ancien.masqueFonctions;
+  nouveau.clicMs = ancien.clicMs;  nouveau.miLong = ancien.miLong;
+  nouveau.tresLong = ancien.tresLong;
   // v63 : la grille v31 se terminait au champ tresLong ; les champs sonores
   // v32 n'existaient pas -> valeurs d'usine.
   nouveau.dblFenetre = 30;
@@ -243,7 +323,25 @@ void convertirParamsV31(const LegacyParamsV31 &ancien, Params &nouveau) {
 // existantes sont conservees puis re-hierarchisees par normaliserParams.
 void convertirParamsV32(const LegacyParamsV32 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV32));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  completerSeuilsEtendus(nouveau);
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  nouveau.masqueFonctions = ancien.masqueFonctions;
+  nouveau.clicMs = ancien.clicMs;  nouveau.miLong = ancien.miLong;
+  nouveau.tresLong = ancien.tresLong;
+  nouveau.dblFenetre = ancien.dblFenetre;  nouveau.clicFreq = ancien.clicFreq;
+  nouveau.dblDuree = ancien.dblDuree;      nouveau.dblFreq = ancien.dblFreq;
+  nouveau.longDuree = ancien.longDuree;    nouveau.longFreq = ancien.longFreq;
+  nouveau.alrmDuree = ancien.alrmDuree;    nouveau.alrmFreq = ancien.alrmFreq;
   nouveau.dblVolume = 4;
   nouveau.longVolume = 6;
   normaliserParams(nouveau);
@@ -255,7 +353,26 @@ void convertirParamsV32(const LegacyParamsV32 &ancien, Params &nouveau) {
 // 'veille' etait un delai TOTAL, la nouvelle est un temps EN PLUS).
 void convertirParamsV33(const LegacyParamsV33 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV33));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  completerSeuilsEtendus(nouveau);
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  nouveau.masqueFonctions = ancien.masqueFonctions;
+  nouveau.clicMs = ancien.clicMs;  nouveau.miLong = ancien.miLong;
+  nouveau.tresLong = ancien.tresLong;
+  nouveau.dblFenetre = ancien.dblFenetre;  nouveau.clicFreq = ancien.clicFreq;
+  nouveau.dblDuree = ancien.dblDuree;      nouveau.dblFreq = ancien.dblFreq;
+  nouveau.longDuree = ancien.longDuree;    nouveau.longFreq = ancien.longFreq;
+  nouveau.alrmDuree = ancien.alrmDuree;    nouveau.alrmFreq = ancien.alrmFreq;
+  nouveau.dblVolume = ancien.dblVolume;    nouveau.longVolume = ancien.longVolume;
   nouveau.veille1 = 0;                  // 30 s (index 0 de la table v35)
   // Ancienne table {5,10,30,60,120,300 s} -> {+10s,+30s,+1min,+2min}
   static const int8_t REMAP_V33[6] = {0, 0, 1, 2, 3, 3};
@@ -285,14 +402,48 @@ void convertirParamsV34(const Params &ancien, Params &nouveau) {
 // apres migration. La zone AUX (masques d'accueil + ordres) change d'adresse
 // car les grilles grandissent de 4 octets : elle est recopiee integralement.
 void convertirParamsV35(const LegacyParamsV35 &ancien, Params &nouveau) {
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV35));
+  // v75a : le memcpy d'origine n'est plus possible (le layout v37 diverge
+  // desormais des grilles legacy) -> copie champ par champ.
+  memset(&nouveau, 0, sizeof(nouveau));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  completerSeuilsEtendus(nouveau);
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  nouveau.masqueFonctions = ancien.masqueFonctions;
+  nouveau.clicMs = ancien.clicMs;  nouveau.miLong = ancien.miLong;
+  nouveau.tresLong = ancien.tresLong;
+  nouveau.dblFenetre = ancien.dblFenetre;  nouveau.clicFreq = ancien.clicFreq;
+  nouveau.dblDuree = ancien.dblDuree;      nouveau.dblFreq = ancien.dblFreq;
+  nouveau.longDuree = ancien.longDuree;    nouveau.longFreq = ancien.longFreq;
+  nouveau.alrmDuree = ancien.alrmDuree;    nouveau.alrmFreq = ancien.alrmFreq;
+  nouveau.dblVolume = ancien.dblVolume;    nouveau.longVolume = ancien.longVolume;
+  nouveau.veille1 = ancien.veille1;
   nouveau.seuilPosMasque = 0;
   normaliserParams(nouveau);
 }
 
 void convertirParamsV30(const LegacyParamsV30 &ancien, Params &nouveau) {
   memset(&nouveau, 0, sizeof(nouveau));
-  memcpy(&nouveau, &ancien, sizeof(LegacyParamsV30));
+  nouveau.modePompe = ancien.modePompe;   nouveau.feux = ancien.feux;
+  nouveau.eclairage = ancien.eclairage;   nouveau.alarmesActives = ancien.alarmesActives;
+  nouveau.ledOn = ancien.ledOn;           nouveau.ledForce = ancien.ledForce;
+  nouveau.volumeClic = ancien.volumeClic; nouveau.volumeAlarme = ancien.volumeAlarme;
+  nouveau.sonClic = ancien.sonClic;       nouveau.lumiere = ancien.lumiere;
+  nouveau.veille = ancien.veille;
+  memcpy(nouveau.etatRelais, ancien.etatRelais, NB_RELAIS);
+  for (byte a = 0; a < 32; a++) nouveau.seuilAlarme[a] = ancien.seuilAlarme[a];
+  nouveau.alarmesMasque   = ancien.alarmesMasque;
+  nouveau.seuilBasMasque  = ancien.seuilBasMasque;
+  nouveau.delaiSilence    = ancien.delaiSilence;
+  completerSeuilsEtendus(nouveau);
   nouveau.masqueFonctions = 0x00000FFF;
   nouveau.clicMs = 8;  nouveau.tresLong = 15;   // v62 : clic long 1,5 s
   normaliserParams(nouveau);
@@ -392,21 +543,21 @@ void appliquerHorloge() {
 //  ecrits auparavant -> 0xFF, aseptise ci-dessous). Pas de changement de magic.
 // ---------------------------------------------------------------------------
 void initialiserStockageAux() {
-  if (EEPROM_ADDR_AUX + 49 > EEPROM.length()) return;
+  if (EEPROM_ADDR_AUX + 61 > EEPROM.length()) return;   // v75a : 61 octets
 
   if (EEPROM.read(EEPROM_ADDR_AUX) != AUX_MAGIC) {
     EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
-    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
-    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
-    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 1 + i*8, masqueAccueil[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil[i]);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_AUX + 37 + i*8, ordreAccueil2[i]);
   } else {
     for (byte i = 0; i < 3; i++) {
-      EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
+      EEPROM.get(EEPROM_ADDR_AUX + 1 + i*8, masqueAccueil[i]);
       if (!masqueAccueil[i]) masqueAccueil[i] = MASQUE_ACCUEIL_DEFAUT;
     }
     for (byte i = 0; i < 3; i++) {
-      EEPROM.get(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
-      EEPROM.get(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
+      EEPROM.get(EEPROM_ADDR_AUX + 25 + i*4, ordreAccueil[i]);
+      EEPROM.get(EEPROM_ADDR_AUX + 37 + i*8, ordreAccueil2[i]);
       // Octets vierges (0xFF) ou invalides -> ordre automatique (255)
       for (byte k = 0; k < 4; k++) {
         if (ordreAccueil[i][k]  >= NB_FONCTIONS) ordreAccueil[i][k]  = 255;
@@ -422,38 +573,47 @@ void initialiserStockageAux() {
 //  ZONE ROT : masques secondaires + defilement + periode
 // ---------------------------------------------------------------------------
 void chargerRotation() {
-  if (EEPROM_ADDR_ROT + 15 > EEPROM.length()) return;
+  if (EEPROM_ADDR_ROT + 27 > EEPROM.length()) return;   // v75a : 27 octets
   if (EEPROM.read(EEPROM_ADDR_ROT) != ROT_MAGIC) {
+    // v75a : recupere l'ancienne zone (masques 32 bits, adresse 2980)
+    if (EEPROM.read(2980) == ROT_MAGIC) {
+      for (byte i = 0; i < 3; i++) {
+        uint32_t m32; EEPROM.get(2980 + 1 + i*4, m32);
+        masqueAccueil2[i] = m32;
+      }
+      defileActif = EEPROM.read(2980 + 13) != 0;
+      periodeGrappe = constrain(EEPROM.read(2980 + 14), 0, 2);
+    }
     EEPROM.update(EEPROM_ADDR_ROT, ROT_MAGIC);
-    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_ROT + 1 + i*4, masqueAccueil2[i]);
-    EEPROM.update(EEPROM_ADDR_ROT + 13, 1);
-    EEPROM.update(EEPROM_ADDR_ROT + 14, 0);
+    for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_ROT + 1 + i*8, masqueAccueil2[i]);
+    EEPROM.update(EEPROM_ADDR_ROT + 25, defileActif ? 1 : 0);
+    EEPROM.update(EEPROM_ADDR_ROT + 26, periodeGrappe);
   } else {
     for (byte i = 0; i < 3; i++) {
-      EEPROM.get(EEPROM_ADDR_ROT + 1 + i*4, masqueAccueil2[i]);
+      EEPROM.get(EEPROM_ADDR_ROT + 1 + i*8, masqueAccueil2[i]);
       if (!masqueAccueil2[i]) masqueAccueil2[i] = MASQUE_ACCUEIL2_DEFAUT;
     }
-    defileActif = EEPROM.read(EEPROM_ADDR_ROT + 13) != 0;
-    periodeGrappe = constrain(EEPROM.read(EEPROM_ADDR_ROT + 14), 0, 2);
+    defileActif = EEPROM.read(EEPROM_ADDR_ROT + 25) != 0;
+    periodeGrappe = constrain(EEPROM.read(EEPROM_ADDR_ROT + 26), 0, 2);
   }
 }
 
 void sauverRotation() {
-  if (EEPROM_ADDR_ROT + 15 > EEPROM.length()) return;
-  for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_ROT + 1 + i*4, masqueAccueil2[i]);
-  EEPROM.update(EEPROM_ADDR_ROT + 13, defileActif ? 1 : 0);
-  EEPROM.update(EEPROM_ADDR_ROT + 14, periodeGrappe);
+  if (EEPROM_ADDR_ROT + 27 > EEPROM.length()) return;
+  for (byte i = 0; i < 3; i++) EEPROM.put(EEPROM_ADDR_ROT + 1 + i*8, masqueAccueil2[i]);
+  EEPROM.update(EEPROM_ADDR_ROT + 25, defileActif ? 1 : 0);
+  EEPROM.update(EEPROM_ADDR_ROT + 26, periodeGrappe);
 }
 
 void sauverMasqueAccueil() {
-  EEPROM.put(EEPROM_ADDR_AUX + 1 + modeActuel*4, masqueAccueil[modeActuel]);
+  EEPROM.put(EEPROM_ADDR_AUX + 1 + modeActuel*8, masqueAccueil[modeActuel]);
 }
 
 // v72 : sauve l'ordre du groupe (vert = principal, orange = secondaire)
 // du profil actif, dans la zone AUX.
 void sauverOrdreAccueil(bool vert) {
-  if (vert) EEPROM.put(EEPROM_ADDR_AUX + 13 + modeActuel*4, ordreAccueil[modeActuel]);
-  else      EEPROM.put(EEPROM_ADDR_AUX + 25 + modeActuel*8, ordreAccueil2[modeActuel]);
+  if (vert) EEPROM.put(EEPROM_ADDR_AUX + 25 + modeActuel*4, ordreAccueil[modeActuel]);
+  else      EEPROM.put(EEPROM_ADDR_AUX + 37 + modeActuel*8, ordreAccueil2[modeActuel]);
 }
 
 // v63 : le journal de bord (64 records EEPROM) est SUPPRIME. La page du
@@ -749,7 +909,7 @@ void migrerZonesDepuisV30() {
   // --- 5. Ecritures (les lectures sont terminees) ---------------------------
   for (byte i = 0; i < 3; i++) {
     masqueAccueil[i] = anciensMasques[i];
-    EEPROM.put(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
+    EEPROM.put(EEPROM_ADDR_AUX + 1 + i*8, masqueAccueil[i]);
   }
   EEPROM.update(EEPROM_ADDR_AUX, AUX_MAGIC);
   sauverGlobaux();       // Nouvelle adresse, 11 octets (sans masqueFonctions)
@@ -772,6 +932,17 @@ void charger() {
     EEPROM.get(addr + sizeof(Params), custom[1]);
     normaliserParams(custom[0]);
     normaliserParams(custom[1]);
+  } else if (v == 36) {
+    // Migration v36 -> v37 (v75a) : seuilAlarme 32 -> 48, masques 32 -> 64
+    // bits. La zone AUX change de layout ET d'adresse (grilles + 48 x 3 o).
+    LegacyParamsV36 a[3];
+    int addr = EEPROM_ADDR_PARAMS;
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV36); }
+    basic = parametresUsine();
+    convertirParamsV36(a[1], custom[0]);
+    convertirParamsV36(a[2], custom[1]);
+    migrerAuxDepuis(EEPROM_ADDR_PARAMS + 3 * (int)sizeof(LegacyParamsV36));
+    sauverForce();                 // Reecrit immediatement au format 37
   } else if (v == 35) {
     // Migration v35 -> v36 (v72h) : champ seuilPosMasque appendu en fin de
     // grille. La zone AUX bouge (grilles + 4 octets) : magic + masques
@@ -783,28 +954,23 @@ void charger() {
     basic = parametresUsine();
     convertirParamsV35(a[1], custom[0]);
     convertirParamsV35(a[2], custom[1]);
-    const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV35);
-    if (EEPROM.read(OLD_AUX) == AUX_MAGIC) {
-      for (int k = 48; k >= 0; k--) EEPROM.update(EEPROM_ADDR_AUX + k, EEPROM.read(OLD_AUX + k));
-      for (byte i = 0; i < 3; i++) {
-        EEPROM.get(EEPROM_ADDR_AUX + 1 + i*4, masqueAccueil[i]);
-        EEPROM.get(EEPROM_ADDR_AUX + 13 + i*4, ordreAccueil[i]);
-        EEPROM.get(EEPROM_ADDR_AUX + 25 + i*8, ordreAccueil2[i]);
-      }
-    }
-    sauverForce();                 // Reecrit immediatement au format 36
+    migrerAuxDepuis(EEPROM_ADDR_PARAMS + 3 * (int)sizeof(LegacyParamsV35));
+    sauverForce();                 // Reecrit immediatement au format 37
   } else if (v == 34) {
     // Migration v34 -> v35 (v72d) : grille IDENTIQUE, on relit 3 Params
     // tels quels puis on remappe les index des 2 veilles vers les
     // nouvelles tables de durees (AUX/masques/ordres d'accueil intacts :
     // sizeof(Params) n'a pas bouge, l'adresse AUX reste la bonne).
-    Params a[3];
+    LegacyParamsV35 a[3];          // v75a : la grille v34 = layout v35 (128 o)
     int addr = EEPROM_ADDR_PARAMS;
-    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(Params); }
+    for (byte i = 0; i < 3; i++) { EEPROM.get(addr, a[i]); addr += sizeof(LegacyParamsV35); }
     basic = parametresUsine();
-    convertirParamsV34(a[1], custom[0]);
-    convertirParamsV34(a[2], custom[1]);
-    sauverForce();                 // Reecrit immediatement au format 35
+    convertirParamsV35(a[1], custom[0]);
+    convertirParamsV35(a[2], custom[1]);
+    convertirParamsV34(custom[0], custom[0]);   // remap des tables de veilles
+    convertirParamsV34(custom[1], custom[1]);
+    migrerAuxDepuis(EEPROM_ADDR_PARAMS + 3 * (int)sizeof(LegacyParamsV35));
+    sauverForce();                 // Reecrit immediatement au format 37
   } else if (v == 33) {
     // Migration v33 -> v34 (v71) : champ veille1 appendu en fin de grille.
     LegacyParamsV33 a[3];
@@ -816,7 +982,10 @@ void charger() {
     // Masques d'accueil relus a l'ANCIENNE adresse AUX (6 + 3 x 127 = 387).
     const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV33);
     if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
-      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+      for (byte i = 0; i < 3; i++) {
+        uint32_t m32; EEPROM.get(OLD_AUX + 1 + i*4, m32);
+        masqueAccueil[i] = m32;    // v75a : elargi a 64 bits
+      }
     sauverForce();                 // Reecrit immediatement au format 34
   } else if (v == 32) {
     // Migration v32 -> v33 (v65) : volumes par geste appendus en fin de grille.
@@ -829,7 +998,10 @@ void charger() {
     // Masques d'accueil relus a l'ANCIENNE adresse AUX (6 + 3 x 125 = 381).
     const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV32);
     if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
-      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+      for (byte i = 0; i < 3; i++) {
+        uint32_t m32; EEPROM.get(OLD_AUX + 1 + i*4, m32);
+        masqueAccueil[i] = m32;    // v75a : elargi a 64 bits
+      }
     sauverForce();                 // Reecrit immediatement au format 33
   } else if (v == 31) {
     // Migration v31 -> v32 (v63) : nouveaux reglages sonores appendus en fin
@@ -844,7 +1016,10 @@ void charger() {
     // seront reecrits a la nouvelle par initialiserStockageAux() du setup.
     const int OLD_AUX = EEPROM_ADDR_PARAMS + 3 * sizeof(LegacyParamsV31);
     if (EEPROM.read(OLD_AUX) == AUX_MAGIC)
-      for (byte i = 0; i < 3; i++) EEPROM.get(OLD_AUX + 1 + i*4, masqueAccueil[i]);
+      for (byte i = 0; i < 3; i++) {
+        uint32_t m32; EEPROM.get(OLD_AUX + 1 + i*4, m32);
+        masqueAccueil[i] = m32;    // v75a : elargi a 64 bits
+      }
     sauverForce();                 // Reecrit immediatement au format 32
   } else if (v == 30) {
     // Migration v30 -> v31 : reglages par profil, masques 32 bits, zones

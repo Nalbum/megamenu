@@ -21,9 +21,9 @@ void dessinerBarreSeuil(int x, int y, byte ins) {
   const int xb = x + 3, yb = y + 53, wb = 113, hb = 3;   // Ligne 3 (v67)
   float seuil = courant->seuilAlarme[ins] / 10.0f;
   float v = valeurInstrument(ins);
-  bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
-  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  bool seuilHaut = !(courant->seuilBasMasque & (1ULL << ins));
+  bool surveille = (courant->alarmesMasque & (1ULL << ins)) != 0;
+  bool posActif = (courant->seuilPosMasque & (1ULL << ins)) != 0;
   // v72h : rouge si alerte, BLEU si seuil positif atteint, orange si
   // surveillance sans depassement, bleu fonce sinon.
   uint16_t coul = enAlerte(ins) ? C_ROUGE
@@ -44,7 +44,7 @@ void dessinerBarreSeuil(int x, int y, byte ins) {
 }
 
 void dessinerEnteteCarte(int x, int y, byte ins) {
-  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
+  bool surveille = (courant->alarmesMasque & (1ULL << ins)) != 0;
   char seuilTxt[14] = "";
   if (surveille) {
     char s[10], un[6];
@@ -299,7 +299,7 @@ bool alerteNonAffichee() {
   uint32_t mask = causeAlarme();
   if (!mask) return false;
   for (byte a = 0; a < NB_FONCTIONS; a++) {
-    if (!(mask & (1UL << a))) continue;
+    if (!(mask & (1ULL << a))) continue;
     bool affiche = false;
     for (byte i = 0; i < 4; i++) {
       if (instrumentsAccueil[i] == (int8_t)a) affiche = true;
@@ -448,9 +448,9 @@ void dessinerLignePickerAccueil(byte i) {
     tft.print(F("< RETOUR"));
   } else {
     byte ins = i - 5;
-    bool fonctionOk = (courant->masqueFonctions & (1UL << ins)) != 0;
-    bool dansVert = (masqueAccueil[modeActuel] & (1UL << ins)) != 0;
-    bool dansOrange = (masqueAccueil2[modeActuel] & (1UL << ins)) != 0;
+    bool fonctionOk = (courant->masqueFonctions & (1ULL << ins)) != 0;
+    bool dansVert = (masqueAccueil[modeActuel] & (1ULL << ins)) != 0;
+    bool dansOrange = (masqueAccueil2[modeActuel] & (1ULL << ins)) != 0;
     tft.setCursor(10, y + 3);
     if (dansVert)       { tft.setTextColor(sel ? C_SEL_TXT : C_VERT_FIXE, bg);   tft.print(F("[x]")); }
     else if (dansOrange){ tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE_FIXE, bg); tft.print(F("[x]")); }

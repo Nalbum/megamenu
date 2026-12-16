@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 
-const byte EEPROM_VERSION = 36;
+const byte EEPROM_VERSION = 37;   // v75a : 48 seuils + masques 64 bits
 
 // ---------------------------------------------------------------------------
 //  NOMENCLATURE DES RELAIS (ordre de cablage sur les 2 MCP23017).
@@ -61,12 +61,12 @@ struct Params {
   int8_t veille;         // v72d : extinction TOTALE = TEMPS EN PLUS apres l'ecran
                          // de veille (index MS_VEILLE2 : +10s/+30s/+1min/+2min)
   uint8_t etatRelais[NB_RELAIS];
-  int16_t seuilAlarme[32];       // Seuils en DIXIEMES d'unite (32 fonctions)
-  uint32_t alarmesMasque;        // bit i = 1 -> fonction i surveillee
-  uint32_t seuilBasMasque;       // bit i = 1 -> alarme si valeur SOUS le seuil
+  int16_t seuilAlarme[48];       // v75a : 48 seuils en DIXIEMES (47 fonctions + reserve)
+  uint64_t alarmesMasque;        // v75a : 64 bits — bit i = 1 -> fonction i surveillee
+  uint64_t seuilBasMasque;       // v75a : 64 bits — bit i = 1 -> alarme si SOUS le seuil
   int8_t delaiSilence;   // Duree du standby du son 0=1min 1=2min 2=5min
   // --- Nouveaux champs v31 (apposes EN FIN : migration v30 par simple copie) ---
-  uint32_t masqueFonctions; // Fonctions actives (menus, alarmes, accueil)
+  uint64_t masqueFonctions; // v75a : 64 bits — Fonctions actives (menus, alarmes, accueil)
   int8_t clicMs;         // Duree du clic sonore en millisecondes (1..60)
   int8_t miLong;         // v62 : NON UTILISE (mi-long remplace par double-clic).
                          // Champ conserve : ne PAS retirer (format EEPROM v31).
@@ -96,18 +96,37 @@ struct Params {
   // possede un second seuil, de sens OPPOSE a l'alarme (alarme "sous S" ->
   // positif "au-dessus de S") : la valeur s'affiche en BLEU et une
   // notification positive (jamais sonore) est affichee 4 s.
-  uint32_t seuilPosMasque;
+  uint64_t seuilPosMasque;      // v75a : 64 bits — seuil positif par fonction
 };
-// Sur AVR (Mega) le compilateur n'ajoute AUCUN octet de remplissage :
-// Params = 132 octets (v36, seuilPosMasque appendu). Sur PC (verification) il
-// ajoute du padding : les adresses EEPROM sont TOUJOURS calculees avec sizeof,
-// donc justes dans les deux cas.
+// v75a : Params = 180 octets (v37 : seuilAlarme[48] + masques 64 bits).
 #if defined(__AVR__)
-static_assert(sizeof(Params) == 132, "Layout EEPROM v36 attendu (AVR) : 132 octets");
+static_assert(sizeof(Params) == 180, "Layout EEPROM v37 attendu (AVR) : 180 octets");
 #else
-static_assert(sizeof(Params) == 140, "Layout EEPROM v36 attendu (PC) : 140 octets");
+static_assert(sizeof(Params) == 192, "Layout EEPROM v37 attendu (PC) : 192 octets");
 #endif
 
+// v75a (version 36) : grille AVANT l'extension v37 (memes octets, meme ordre).
+// La migration v36 -> v37 lit cette grille, etend seuilAlarme a 48 et elargit
+// les masques a 64 bits (bits hauts = 0, nouveaux seuils = defauts).
+struct LegacyParamsV36 {
+  int8_t modePompe, feux, eclairage, alarmesActives;
+  int8_t ledOn, ledForce, volumeClic, volumeAlarme, sonClic, lumiere, veille;
+  uint8_t etatRelais[NB_RELAIS];
+  int16_t seuilAlarme[32];
+  uint32_t alarmesMasque, seuilBasMasque;
+  int8_t delaiSilence;
+  uint32_t masqueFonctions;
+  int8_t clicMs, miLong, tresLong;
+  int8_t dblFenetre, clicFreq, dblDuree, dblFreq, longDuree, longFreq, alrmDuree, alrmFreq;
+  int8_t dblVolume, longVolume;
+  int8_t veille1;
+  uint32_t seuilPosMasque;
+};
+#if defined(__AVR__)
+static_assert(sizeof(LegacyParamsV36) == 132, "Grille v36 attendue (AVR) : 132 octets");
+#else
+static_assert(sizeof(LegacyParamsV36) == 140, "Grille v36 attendue (PC) : 140 octets");
+#endif
 // v72h (version 36) : grille AVANT le champ seuilPosMasque (memes octets,
 // dans le meme ordre -> copie directe par memcpy).
 struct LegacyParamsV35 {
@@ -255,9 +274,9 @@ void chargerGlobaux();
 void appliquerHorloge();      // Applique l'horloge reglee + sauvegarde
 
 extern const int EEPROM_ADDR_AUX;
-extern const uint32_t MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL2_DEFAUT;
-extern uint32_t masqueAccueil[3];    // Un masque d'accueil par profil (32 bits)
-extern uint32_t masqueAccueil2[3];   // Groupe secondaire (bande FIXE)
+extern const uint64_t MASQUE_ACCUEIL_DEFAUT, MASQUE_ACCUEIL2_DEFAUT;
+extern uint64_t masqueAccueil[3];    // v75a : bits = FONCTIONS affichees (64 bits)
+extern uint64_t masqueAccueil2[3];   // Groupe secondaire (bande FIXE)
 // v72 : ORDRE des cases de chaque groupe, par profil. 255 = non defini
 // (l'ordre de principe reste celui des indices de fonctions).
 // v72e : le groupe VERT (principal) garde 4 rangs ; le groupe ORANGE

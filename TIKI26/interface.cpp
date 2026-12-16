@@ -476,7 +476,7 @@ const DescInstr DESC_INSTR[NB_FONCTIONS] PROGMEM = {
 byte fonctionVisible(byte k) {   // Index reel du k-ieme instrument actif
   byte v = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++) {
-    if (courant->masqueFonctions & (1UL << i)) {
+    if (courant->masqueFonctions & (1ULL << i)) {
       if (v == k) return i;
       v++;
     }
@@ -485,7 +485,7 @@ byte fonctionVisible(byte k) {   // Index reel du k-ieme instrument actif
 }
 
 byte nbItemsMenu(const Menu* m) {
-  if (m == &mInstr) return compterBits32(courant->masqueFonctions);
+  if (m == &mInstr) return compterBits64(courant->masqueFonctions);
   return pgm_read_byte(&m->nb);
 }
 
@@ -498,7 +498,7 @@ const Item* itemMenu(const Menu* m, byte i) {
     memcpy_P(&itemScratch, items + i, sizeof(Item));
     return &itemScratch;
   }
-  byte f = (i < compterBits32(courant->masqueFonctions)) ? fonctionVisible(i) : 0;
+  byte f = (i < compterBits64(courant->masqueFonctions)) ? fonctionVisible(i) : 0;
   itemScratch.type = T_INFO;
   itemScratch.nom   = (const char*)pgm_read_word(&DESC_INSTR[f].nom);
   itemScratch.unite = (const char*)pgm_read_word(&DESC_INSTR[f].unite);
@@ -613,15 +613,15 @@ void rafraichirPickerFonctions() {
 }
 
 void demarrerOrdre() {
-  uint32_t masque = (groupeVert ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
+  uint64_t masque = (groupeVert ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
                     & courant->masqueFonctions;
   // v72e : il faut au moins 2 fonctions selectionnees dans LE GROUPE VISE
   // (vert ou orange) pour lancer le reglage de l'ordre.
-  if (compterBits32(masque) < 2) return;
+  if (compterBits64(masque) < 2) return;
   ordreSel = groupeVert ? 1 : 2;
   ordreCpt = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)        // selection = 1re case du groupe
-    if (masque & (1UL << i)) { pickerSelection = i + 5; break; }
+    if (masque & (1ULL << i)) { pickerSelection = i + 5; break; }
   assurerFenetrePicker();
   dessinerPickerAccueil();
 }
@@ -630,13 +630,13 @@ void clicOrdre() {
   byte ins = pickerSelection - 5;
   uint32_t masque = (ordreSel == 1 ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
                     & courant->masqueFonctions;
-  if (!(masque & (1UL << ins))) return;
+  if (!(masque & (1ULL << ins))) return;
   uint8_t* ordre = (ordreSel == 1) ? ordreAccueil[modeActuel] : ordreAccueil2[modeActuel];
   byte maxSlot = (ordreSel == 1) ? 4 : 8;        // v72e : orange = 8 rangs
   for (byte k = 0; k < ordreCpt; k++)            // deja placee ? on ignore
     if (ordre[k] == ins) return;
   ordre[ordreCpt++] = ins;                       // le clic attribue le numero suivant
-  byte nb = min(compterBits32(masque), maxSlot);
+  byte nb = min(compterBits64(masque), maxSlot);
   sauverOrdreAccueil(ordreSel == 1);
   chargerInstrumentsAccueil();
   forceAccueil = true;
@@ -647,7 +647,7 @@ void clicOrdre() {
   // aussi (le dernier rang est connu) et la boucle se termine.
   byte restants = 0;                             // cases du groupe pas encore numérotées
   for (byte i = 0; i < NB_FONCTIONS; i++)
-    if (masque & (1UL << i)) {
+    if (masque & (1ULL << i)) {
       bool placee = false;
       for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == i) placee = true;
       if (!placee && restants < 255) restants++;
@@ -655,7 +655,7 @@ void clicOrdre() {
   if (ordreCpt >= nb) restants = 0;              // boucle complete
   if (restants == 1 && ordreCpt < nb) {          // avant-derniere -> derniere auto
     for (byte i = 0; i < NB_FONCTIONS; i++)
-      if (masque & (1UL << i)) {
+      if (masque & (1ULL << i)) {
         bool placee = false;
         for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == i) placee = true;
         if (!placee) { ordre[ordreCpt++] = i; break; }
@@ -679,7 +679,7 @@ void clicOrdre() {
     byte suivant = pickerSelection;              // prochaine case libre (pas auto)
     for (byte step = 1; step <= NB_FONCTIONS; step++) {
       byte cand = 5 + ((ins + step) % NB_FONCTIONS);
-      if (!(masque & (1UL << (cand - 5)))) continue;
+      if (!(masque & (1ULL << (cand - 5)))) continue;
       bool placee = false;
       for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == (byte)(cand - 5)) placee = true;
       if (!placee) { suivant = cand; break; }
@@ -708,19 +708,19 @@ bool modificationVerrouillee(const Item& it, int8_t* val) {
 // Les entrees d'ordre invalides (fonction retiree du groupe ou desactivee)
 // sont ignorees ; les cases restantes suivent l'ordre des indices.
 // v72e : nbRangs = 4 (ordreAccueil, vert) ou 8 (ordreAccueil2, orange).
-static void remplirGroupeOrdonne(int8_t* dest, uint32_t masque, const uint8_t* ordre, byte nbRangs) {
+static void remplirGroupeOrdonne(int8_t* dest, uint64_t masque, const uint8_t* ordre, byte nbRangs) {
   masque &= courant->masqueFonctions;
-  uint32_t deja = 0;
+  uint64_t deja = 0;
   byte n = 0;
   for (byte i = 0; i < 4; i++) dest[i] = -1;
   for (byte i = 0; i < nbRangs && n < 4; i++) {    // 1) l'ordre memorise
     byte ins = ordre[i];
     if (ins >= NB_FONCTIONS) continue;
-    if (!(masque & (1UL << ins)) || (deja & (1UL << ins))) continue;
-    dest[n++] = (int8_t)ins; deja |= (1UL << ins);
+    if (!(masque & (1ULL << ins)) || (deja & (1ULL << ins))) continue;
+    dest[n++] = (int8_t)ins; deja |= (1ULL << ins);
   }
   for (byte i = 0; i < NB_FONCTIONS && n < 4; i++) // 2) le reste, par indice
-    if ((masque & (1UL << i)) && !(deja & (1UL << i))) { dest[n++] = (int8_t)i; deja |= (1UL << i); }
+    if ((masque & (1ULL << i)) && !(deja & (1ULL << i))) { dest[n++] = (int8_t)i; deja |= (1ULL << i); }
 }
 
 // v61 : l'accueil respecte la liste de fonctions — seules les fonctions
@@ -869,7 +869,7 @@ void actionClic() {
     if (pickerSelection == 4) { pickerActiverMode = !pickerActiverMode; dessinerLignePickerAccueil(4); return; }
     if (pickerSelection == PICKER_NB_LIGNES - 1) { modeEcran = EM_PAGE; ordreSel = 0; dessinerMenu(); return; }
     if (pickerSelection == PICKER_NB_LIGNES - 3) { // TOUT ACTIVER
-      courant->masqueFonctions = 0xFFFFFFFFUL;
+      courant->masqueFonctions = 0xFFFFFFFFFFFFFFFFULL;
       marquerDirty();
       rafraichirPickerFonctions();
       return;
@@ -887,26 +887,26 @@ void actionClic() {
     if (pickerActiverMode) {
       // Mode ACTIVEE : la fonction est activee puis bascule dans/hors du
       // groupe vise (vert si "Principale", orange si "Secondaire", 4 max).
-      if (!(courant->masqueFonctions & (1UL << ins))) {
-        courant->masqueFonctions |= (1UL << ins);
+      if (!(courant->masqueFonctions & (1ULL << ins))) {
+        courant->masqueFonctions |= (1ULL << ins);
         marquerDirty();
       }
-      uint32_t &mVise  = groupeVert ? masqueAccueil[modeActuel]  : masqueAccueil2[modeActuel];
-      uint32_t &mAutre = groupeVert ? masqueAccueil2[modeActuel] : masqueAccueil[modeActuel];
+      uint64_t &mVise  = groupeVert ? masqueAccueil[modeActuel]  : masqueAccueil2[modeActuel];
+      uint64_t &mAutre = groupeVert ? masqueAccueil2[modeActuel] : masqueAccueil[modeActuel];
       byte capacite = groupeVert ? 4 : 8;         // v72e : 8 selections en orange
-      if (mVise & (1UL << ins)) {
-        mVise &= ~(1UL << ins);
+      if (mVise & (1ULL << ins)) {
+        mVise &= ~(1ULL << ins);
       } else {
-        mAutre &= ~(1UL << ins);
-        if (compterBits32(mVise) < capacite) mVise |= (1UL << ins);
+        mAutre &= ~(1ULL << ins);
+        if (compterBits64(mVise) < capacite) mVise |= (1ULL << ins);
       }
       sauverMasqueAccueil();
       sauverRotation();
     } else {
       // Mode DESACTIVEE : la fonction est desactivee et retiree des 2 groupes
-      courant->masqueFonctions &= ~(1UL << ins);
-      masqueAccueil[modeActuel]  &= ~(1UL << ins);
-      masqueAccueil2[modeActuel] &= ~(1UL << ins);
+      courant->masqueFonctions &= ~(1ULL << ins);
+      masqueAccueil[modeActuel]  &= ~(1ULL << ins);
+      masqueAccueil2[modeActuel] &= ~(1ULL << ins);
       sauverMasqueAccueil();
       sauverRotation();
       marquerDirty();
@@ -938,19 +938,19 @@ void actionClic() {
         return;
       }
       if (alarmeChampSelection == 0) {
-        courant->alarmesMasque ^= (1UL << iFiche);
+        courant->alarmesMasque ^= (1ULL << iFiche);
         marquerDirty();
         alarmeInstrumentSelection = ligneDeFonctionAlarme(iFiche);   // v72q : ligne reclassee
         dessinerChampAlarme(0);
       } else if (alarmeChampSelection == 1) {
-        courant->seuilBasMasque ^= (1UL << iFiche);
+        courant->seuilBasMasque ^= (1ULL << iFiche);
         marquerDirty();
         dessinerChampAlarme(1);
       } else if (alarmeChampSelection == 2) {
         seuilAlarmeEnEdition = !seuilAlarmeEnEdition;
         dessinerAideFicheAlarme();
       } else if (alarmeChampSelection == 3) {               // v72h : bascule POSITIF
-        courant->seuilPosMasque ^= (1UL << iFiche);
+        courant->seuilPosMasque ^= (1ULL << iFiche);
         marquerDirty();
         alarmeInstrumentSelection = ligneDeFonctionAlarme(iFiche);   // v72q : ligne reclassee
         dessinerChampAlarme(3);
@@ -1246,7 +1246,7 @@ void actionTourner(int crans) {
         pickerSelection += (crans > 0) ? 1 : -1;
         if (pickerSelection < 5) pickerSelection = PICKER_NB_LIGNES - 4;
         if (pickerSelection > PICKER_NB_LIGNES - 4) pickerSelection = 5;
-        bool libre = (masque & (1UL << (pickerSelection - 5))) != 0;
+        bool libre = (masque & (1ULL << (pickerSelection - 5))) != 0;
         for (byte k = 0; k < ordreCpt && libre; k++)
           if (ordre[k] == (byte)(pickerSelection - 5)) libre = false;
         if (libre || pickerSelection == ancienne) break;
@@ -1890,7 +1890,7 @@ void dessinerPopUpVeille() {
       dtostrf(valeurInstrument(p - 1), 1, decimalesInstrument(p - 1), nb2);
       lireUniteInstrument(p - 1, un, sizeof(un));
       dtostrf(courant->seuilAlarme[p - 1] / 10.0f, 1, 1, st);
-      bool seuilHaut = !(courant->seuilBasMasque & (1UL << (p - 1)));
+      bool seuilHaut = !(courant->seuilBasMasque & (1ULL << (p - 1)));
       tft.setTextSize(1);
       tft.setTextColor(0xFFFF, fondRouge);
       tft.setCursor(44, y + 17);
@@ -2217,17 +2217,17 @@ void dessinerIconePageMini(byte p, int x, int y, uint16_t c, uint16_t fond) {
 
 // Construit la liste des pages : fonctions du groupe principal (dans l'ordre
 // memorise), puis du groupe secondaire (dans l'ordre), sans doublon.
-static void ajouterPagesGroupe(uint32_t masque, const uint8_t* ordre, byte nbRangs) {
+static void ajouterPagesGroupe(uint64_t masque, const uint8_t* ordre, byte nbRangs) {
   masque &= courant->masqueFonctions;
   for (byte i = 0; i < nbRangs && foncNbPages < 40; i++) {
     byte ins = ordre[i];
-    if (ins >= NB_FONCTIONS || !(masque & (1UL << ins))) continue;
+    if (ins >= NB_FONCTIONS || !(masque & (1ULL << ins))) continue;
     bool deja = false;
     for (byte k = 0; k < foncNbPages; k++) if (foncPage[k] == ins) deja = true;
     if (!deja) foncPage[foncNbPages++] = ins;
   }
   for (byte i = 0; i < NB_FONCTIONS && foncNbPages < 40; i++)
-    if (masque & (1UL << i)) {
+    if (masque & (1ULL << i)) {
       bool deja = false;
       for (byte k = 0; k < foncNbPages; k++) if (foncPage[k] == i) deja = true;
       if (!deja) foncPage[foncNbPages++] = i;
@@ -2270,9 +2270,9 @@ void ouvrirFoncPicker() {
 void dessinerBarreFonction(byte ins, int x, int y, int w, int h) {
   float seuil = courant->seuilAlarme[ins] / 10.0f;
   float v = valeurInstrument(ins);
-  bool seuilHaut = !(courant->seuilBasMasque & (1UL << ins));
-  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  bool seuilHaut = !(courant->seuilBasMasque & (1ULL << ins));
+  bool surveille = (courant->alarmesMasque & (1ULL << ins)) != 0;
+  bool posActif = (courant->seuilPosMasque & (1ULL << ins)) != 0;
   uint16_t coul = enAlerte(ins) ? C_ROUGE
                 : (seuilPosAtteint(ins) ? C_BLEU
                 : (surveille ? C_ORANGE_FIXE : C_BLEU_BARRE));
@@ -2314,8 +2314,8 @@ void dessinerPageFonction(bool complet) {
   tft.setFont(NULL);
   bool alerte = enAlerte(ins);
   bool pos = seuilPosAtteint(ins);
-  bool surveille = (courant->alarmesMasque & (1UL << ins)) != 0;
-  bool posActif = (courant->seuilPosMasque & (1UL << ins)) != 0;
+  bool surveille = (courant->alarmesMasque & (1ULL << ins)) != 0;
+  bool posActif = (courant->seuilPosMasque & (1ULL << ins)) != 0;
   if (complet) {
     tft.fillScreen(C_NUIT);
     dessinerCarresDroite();           // v72m : plus de bandeau, juste les carres
@@ -2341,7 +2341,7 @@ void dessinerPageFonction(bool complet) {
     for (int c = 0; c < lon && c < 10; c++) tft.print(nom[c]);
     char ss[10];
     dtostrf(courant->seuilAlarme[ins] / 10.0f, 1, decimalesInstrument(ins), ss);
-    bool sous = (courant->seuilBasMasque & (1UL << ins)) != 0;
+    bool sous = (courant->seuilBasMasque & (1ULL << ins)) != 0;
     tft.setTextSize(1);
     tft.setTextColor(C_ORANGE, C_PANNEAU);
     tft.setCursor(146, 49);
@@ -2407,7 +2407,7 @@ void dessinerPageFonction(bool complet) {
   tft.print(F("POSITIF "));
   if (posActif) {
     tft.print(F("OUI ("));
-    tft.print((courant->seuilBasMasque & (1UL << ins)) ? F("AU-DESSUS") : F("SOUS"));
+    tft.print((courant->seuilBasMasque & (1ULL << ins)) ? F("AU-DESSUS") : F("SOUS"));
     tft.print(F(" LE SEUIL)"));
   } else {
     tft.print(F("NON"));
@@ -2435,7 +2435,7 @@ void dessinerLigneFoncPicker(byte i) {
   if (sel) tft.drawRoundRect(7, y, 226, 20, 4, C_JAUNE);
   byte ins = foncPage[i];
   // pastille du groupe : vert = principal, orange = secondaire
-  bool vert = (masqueAccueil[modeActuel] & (1UL << ins)) != 0;
+  bool vert = (masqueAccueil[modeActuel] & (1ULL << ins)) != 0;
   tft.fillRoundRect(12, y + 3, 20, 14, 3, vert ? C_VERT_FIXE : C_ORANGE_FIXE);
   tft.setTextSize(1);
   tft.setTextColor(0x0000, vert ? C_VERT_FIXE : C_ORANGE_FIXE);

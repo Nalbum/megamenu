@@ -13,7 +13,11 @@
 // Nombre total de FONCTIONS surveillables (instruments + capteurs NMEA 2000
 // simules). La "Liste de fonctions" (bloc memoire : masqueFonctions) decide
 // lesquelles apparaissent dans les menus Instruments et Alarmes.
-const byte NB_FONCTIONS = 32;
+// v75a : 47 fonctions — le catalogue NMEA 2000 du bateau (navigation, compas,
+// moteur, energie, AC 230 V, AIS) s'ajoute aux 32 historiques. Les masques de
+// fonctions passent en 64 bits (uint64_t) : NE JAMAIS utiliser 1UL, mais
+// 1ULL pour deplacer un bit de fonction.
+const byte NB_FONCTIONS = 47;
 
 // Durees du standby du son (indexees par Params.delaiSilence : 0/1/2)
 extern const unsigned long MS_SILENCE[];
@@ -30,6 +34,12 @@ struct Donnees {
   float tAir, pAtmo, humi, tFri;                 // Meteo / ambiance (130310+)
   float eauPot, saf, gite, tang, logm, derive;   // Bateau (127505/127245...)
   float tBat, iPV, iEol, route, ventVrai;        // Energie / navigation
+  // --- v75a : catalogue NMEA 2000 complet (nouveaux instruments) ---
+  float xte, wpt;                                // 129283/129284 : ecart route, waypoint
+  float barre, tauxRot, declMag;                 // 127245/127251/127258 : compas
+  float conso, carbT;                            // 127497 : carburant L/h, total voyage
+  float iCharg, pOnd, uAC, uOnd, pAC;            // 127507/127509/AC : chargeur, onduleur, 230 V
+  float nbAis, cpa, tcpa;                        // 129038/129039 : cibles AIS, CPA, TCPA
   uint8_t heure, minute, seconde, jour, mois;    // Horloge
   uint16_t annee;
   bool moteur;
@@ -102,15 +112,15 @@ extern bool silenceAlarmeJusquaNouvelle;   // Son coupe jusqu'a nouvelle alerte
 extern unsigned long finSilenceAlarme;     // Expiration du standby
 extern bool alarmeAcquitee;                // Sonnerie deja acquitee
 extern int8_t alerteRecente;               // 0=cale, 1..32=instrument, -1=aucune
-extern uint32_t masqueAlarmePrecedent;     // Memoire pour detecter changements
+extern uint64_t masqueAlarmePrecedent;     // Memoire pour detecter changements
 
 // La fonction i depasse-t-elle son seuil (avec hysteresis v74a) ?
 bool enAlerte(byte i);
 void reinitialiserHysteresis();      // v74a : remise a zero (changement de memoire)
 int8_t tendanceInstrument(byte i);   // v74a : +1 monte, -1 descend, 0 stable (10 min)
-uint32_t causeAlarme();          // bit i = fonction i en alerte
+uint64_t causeAlarme();          // bit i = fonction i en alerte (64 bits v75a)
 bool seuilPosAtteint(byte i);    // v72h : seuil POSITIF atteint (sens oppose)
-uint32_t causePositif();         // v72h : bit i = fonction i au seuil positif
+uint64_t causePositif();         // v72h : bit i = fonction i au seuil positif (64 bits)
 bool alerteCales();              // Une cale est mouillee
 bool alerteQuelconque();         // Cales OU instruments (LED, triangle, popup)
 bool popupAlarmeVisible();       // La popup rouge doit-elle etre affichee ?

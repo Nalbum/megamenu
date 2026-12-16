@@ -273,6 +273,7 @@ void majTextesDefilants();
 // ---- Petits outils partagees -------------------------------------------------
 inline byte compterBits(uint16_t v) { byte n = 0; while (v) { n += v & 1U; v >>= 1; } return n; }
 inline byte compterBits32(uint32_t v) { byte n = 0; while (v) { n += v & 1UL; v >>= 1; } return n; }
+inline byte compterBits64(uint64_t v) { byte n = 0; while (v) { n += v & 1ULL; v >>= 1; } return n; }
 inline void lireTextePGM(const char* const* table, byte i, char* buf, byte n) {
   strncpy_P(buf, (const char*)pgm_read_word(&table[i]), n - 1);
   buf[n - 1] = 0;

@@ -429,8 +429,8 @@ void loop() {
   }
 
   // ---- Suivi des alertes : dessins CIBLES ----
-  uint32_t masqueAlarmeActuel = causeAlarme();
-  uint32_t nouvellesAlarmes = masqueAlarmeActuel & ~masqueAlarmePrecedent;
+  uint64_t masqueAlarmeActuel = causeAlarme();
+  uint64_t nouvellesAlarmes = masqueAlarmeActuel & ~masqueAlarmePrecedent;
   bool changementEtatAlarme = (masqueAlarmeActuel != masqueAlarmePrecedent);
 
   if (nouvellesAlarmes) {
@@ -439,7 +439,7 @@ void loop() {
     alarmeAcquitee = false;
     alerteRecente = 0;
     for (byte i = 0; i < NB_FONCTIONS; i++) {
-      if ((nouvellesAlarmes & (1UL << i)) && !alerteRecente) alerteRecente = i + 1;
+      if ((nouvellesAlarmes & (1ULL << i)) && !alerteRecente) alerteRecente = i + 1;
     }
   }
   // v72t : HORODATAGE SANS DOUBLONS — chaque alarme en cours est enregistree
@@ -447,9 +447,9 @@ void loop() {
   // l'entree n'est reecrite (nouvelle valeur + nouvelle heure) que si un
   // extreme PLUS severe est atteint. Jamais de ligne en chaine.
   for (byte i = 0; i < NB_FONCTIONS; i++) {
-    if (masqueAlarmeActuel & (1UL << i))
+    if (masqueAlarmeActuel & (1ULL << i))
       journalAlarmesEnregistrer((int8_t)i,
-                                (courant->seuilBasMasque & (1UL << i)) != 0,
+                                (courant->seuilBasMasque & (1ULL << i)) != 0,
                                 valeurInstrument(i));
   }
   if (silenceAlarmeJusquaNouvelle && !masqueAlarmeActuel) {
@@ -623,9 +623,9 @@ void loop() {
   // v72j : SEUIL POSITIF — ce n'est PAS une alerte : un bip-bip bref au
   // front montant (independant du regime d'alarme), et la LED clignote en
   // bleu tant que le seuil positif est atteint (voir animerLed).
-  static uint32_t masquePosPrecedent = 0;
+  static uint64_t masquePosPrecedent = 0;
   static unsigned long tBipPos2 = 0;
-  uint32_t mPos = causePositif();
+  uint64_t mPos = causePositif();
   if (mPos & ~masquePosPrecedent) {
     bip(60, min(courant->volumeAlarme, 6), 1200);   // 1er bip du "bip-bip"
     tBipPos2 = millis() + 180;
@@ -635,9 +635,9 @@ void loop() {
   // reecrite seulement si l'extreme est plus severe. Jamais dans le journal
   // des alarmes rouges.
   for (byte i = 0; i < NB_FONCTIONS; i++) {
-    if (mPos & (1UL << i))
+    if (mPos & (1ULL << i))
       journalPositifEnregistrer((int8_t)i, valeurInstrument(i),
-                                (courant->seuilBasMasque & (1UL << i)) != 0);
+                                (courant->seuilBasMasque & (1ULL << i)) != 0);
   }
   if (tBipPos2 && millis() >= tBipPos2) {
     tBipPos2 = 0;
