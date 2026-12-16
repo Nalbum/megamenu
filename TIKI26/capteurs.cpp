@@ -244,7 +244,10 @@ int16_t seuilMaxiInstrument(byte i) {
 // ---------------------------------------------------------------------------
 long moySomme1[NB_FONCTIONS];              // Somme des 60 dernieres secondes
 int moyCnt1 = 0;                           // Compteur de la fenetre 1 minute
-int16_t moyMinute[NB_FONCTIONS][30];       // 30 dernieres moyennes-minute
+// v75c : RAM du Mega limitee -> profondeur 12 (au lieu de 30). La fenetre
+// 1 devient la moyenne des 12 dernieres minutes ; la tendance 10 min et la
+// tranche 30 min (fenetre 3 h) restent calculees a l'identique.
+int16_t moyMinute[NB_FONCTIONS][MOY_MIN_DEPTH];
 byte moyMinPos = 0, moyMinCount = 0;
 int16_t moyDemieHeure[NB_FONCTIONS][6];    // 6 dernieres moyennes-30min (3 h)
 byte moyDemiPos = 0, moyDemiCount = 0;
@@ -256,7 +259,7 @@ int16_t maxInstrument[NB_FONCTIONS];       // Maxi historique
 void initMoyennes() {
   for (byte i = 0; i < NB_FONCTIONS; i++) {
     moySomme1[i] = 0;
-    for (byte k = 0; k < 30; k++) moyMinute[i][k] = 0;
+    for (byte k = 0; k < MOY_MIN_DEPTH; k++) moyMinute[i][k] = 0;
     for (byte k = 0; k < 6; k++) moyDemieHeure[i][k] = 0;
     minInstrument[i] = 32000;
     maxInstrument[i] = -32000;
@@ -280,8 +283,8 @@ void cumulerMoyennes() { // Tourne chaque seconde, VEILLE COMPRISE
     moySomme1[i] = 0;
   }
   moyCnt1 = 0;
-  moyMinPos = (moyMinPos + 1) % 30;
-  if (moyMinCount < 30) moyMinCount++;
+  moyMinPos = (moyMinPos + 1) % MOY_MIN_DEPTH;
+  if (moyMinCount < MOY_MIN_DEPTH) moyMinCount++;
   moyMinutesFermees++;
 
   if (moyMinutesFermees % 30 == 0) {   // Une fenetre de 3 h = 6 tranches de 30 min
@@ -347,10 +350,10 @@ void capteursImporterMoyennes(const InstantaneMoyennes &in) {
   for (byte i = 0; i < NB_FONCTIONS; i++) {
     if (i >= NB_FONCTIONS || in.mins[i] >= 32000) continue;  // Jamais mesuree
     // Fenetre 1 minute : on la laisse se reconstruire toute seule (60 s).
-    // Fenetre 30 min : on "tapisse" les 30 cases avec la valeur restauree,
-    // les nouvelles minutes la dilueront progressivement.
-    for (byte k = 0; k < 30; k++) moyMinute[i][k] = in.moy30[i];
-    if (i == 0) { moyMinPos = 0; moyMinCount = 30; }
+    // Fenetre 12 min : on "tapisse" toutes les cases avec la valeur
+    // restauree, les nouvelles minutes la dilueront progressivement.
+    for (byte k = 0; k < MOY_MIN_DEPTH; k++) moyMinute[i][k] = in.moy30[i];
+    if (i == 0) { moyMinPos = 0; moyMinCount = MOY_MIN_DEPTH; }
     for (byte k = 0; k < 6; k++) moyDemieHeure[i][k] = in.moy180[i];
     if (i == 0) { moyDemiPos = 0; moyDemiCount = 6; }
     minInstrument[i] = in.mins[i];
@@ -401,8 +404,8 @@ bool enAlerte(byte i) {
 // ou historique insuffisant. Sert aux fleches des cartes, sans alarme.
 int8_t tendanceInstrument(byte i) {
   if (i >= NB_FONCTIONS || moyMinCount < 11) return 0;
-  int16_t recente  = moyMinute[i][(byte)((moyMinPos + 29) % 30)];
-  int16_t ancienne = moyMinute[i][(byte)((moyMinPos + 19) % 30)];
+  int16_t recente  = moyMinute[i][(byte)((moyMinPos + MOY_MIN_DEPTH - 1) % MOY_MIN_DEPTH)];
+  int16_t ancienne = moyMinute[i][(byte)((moyMinPos + MOY_MIN_DEPTH - 11) % MOY_MIN_DEPTH)];
   int16_t delta = (int16_t)(recente - ancienne);
   if (delta > 9)  return 1;    // plus de ~0,9 unite en 10 minutes
   if (delta < -9) return -1;

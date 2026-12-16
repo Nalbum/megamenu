@@ -2463,8 +2463,8 @@ void dessinerPageFonction(bool complet) {
   tft.setCursor(16, 128);
   tft.print(mm);
   if (!complet) return;
-  // --- L4 : moyennes 1min / 30min / 3h (3 boites espacees) ---
-  static const char* LB[3] = {"1MIN", "30MIN", "3H"};
+  // --- L4 : moyennes 1min / 12min / 3h (3 boites espacees, v75c : 12min) ---
+  static const char* LB[3] = {"1MIN", "12MIN", "3H"};
   for (byte f = 0; f < 3; f++) {
     int x = 14 + f * 72;
     tft.fillRoundRect(x, 140, 68, 32, 4, C_NUIT);

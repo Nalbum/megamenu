@@ -21,7 +21,7 @@ int erreurs = 0;
 void setup(); void loop();
 
 // Ring des moyennes-minute (non static dans capteurs.cpp)
-extern int16_t moyMinute[][30];
+extern int16_t moyMinute[][MOY_MIN_DEPTH];
 extern byte moyMinPos, moyMinCount;
 
 int main(){
@@ -62,16 +62,16 @@ int main(){
   // ============ 2) TENDANCE sur les moyennes-minute ============
   byte f = 1;
   if (f >= NB_FONCTIONS) f = 0;
-  moyMinPos = 0; moyMinCount = 30;
-  for (byte k = 0; k < 30; k++) moyMinute[f][k] = (int16_t)(100 + 2 * k);
+  moyMinPos = 0; moyMinCount = MOY_MIN_DEPTH;
+  for (byte k = 0; k < MOY_MIN_DEPTH; k++) moyMinute[f][k] = (int16_t)(100 + 2 * k);
   CHK(tendanceInstrument(f) == 1,  "+2/min pendant 10 min -> tendance MONTANTE");
-  for (byte k = 0; k < 30; k++) moyMinute[f][k] = (int16_t)(300 - 2 * k);
+  for (byte k = 0; k < MOY_MIN_DEPTH; k++) moyMinute[f][k] = (int16_t)(300 - 2 * k);
   CHK(tendanceInstrument(f) == -1, "-2/min pendant 10 min -> tendance DESCENDANTE");
-  for (byte k = 0; k < 30; k++) moyMinute[f][k] = 150;
+  for (byte k = 0; k < MOY_MIN_DEPTH; k++) moyMinute[f][k] = 150;
   CHK(tendanceInstrument(f) == 0,  "stable -> tendance NULLE");
   moyMinCount = 10;
   CHK(tendanceInstrument(f) == 0,  "historique insuffisant (< 11 min) -> 0");
-  moyMinCount = 30;
+  moyMinCount = MOY_MIN_DEPTH;
 
   // ============ 3) INTEGRITE EEPROM : CRC8 -> remise a l'usine ============
   rafraichirCRC();

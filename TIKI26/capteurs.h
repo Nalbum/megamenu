@@ -18,6 +18,7 @@
 // fonctions passent en 64 bits (uint64_t) : NE JAMAIS utiliser 1UL, mais
 // 1ULL pour deplacer un bit de fonction.
 const byte NB_FONCTIONS = 47;
+const byte MOY_MIN_DEPTH = 12;  // v75c : RAM du Mega limitee (moyennes-minute)
 
 // Durees du standby du son (indexees par Params.delaiSilence : 0/1/2)
 extern const unsigned long MS_SILENCE[];
