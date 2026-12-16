@@ -1529,14 +1529,30 @@ void dessinerTitreBandeau(const char* titre) {
   strncpy_P(tb, titre, sizeof(tb) - 1);
   tb[sizeof(tb) - 1] = 0;
   bool selTitre = (profondeur == 0 && !alarmeMenuOuvert);
-  tft.fillRect(62, 3, 44, 12, C_PANNEAU);          // zone heure uniquement
+  tft.fillRect(62, 3, 120, 12, C_PANNEAU);         // zone heure + date + baro + tair
   tft.fillRect(62, 15, 116, 15, C_PANNEAU);        // zone titre
   tft.setTextSize(1);
+  // v74c : la ligne du haut affiche TOUTES les donnees temps reel, comme
+  // l'heure : heure (menthe), date (blanc), BARO (bleu), TAIR (gris).
   tft.setTextColor(C_MENTHE, C_PANNEAU);
   tft.setCursor(64, 5);
   char hb[8];
   snprintf(hb, sizeof(hb), "%02d:%02d", d.heure, d.minute);
   tft.print(hb);
+  tft.setTextColor(C_BLANC, C_PANNEAU);
+  tft.setCursor(97, 5);
+  char jb[8];
+  snprintf(jb, sizeof(jb), "%02d/%02d", (int)d.jour, (int)d.mois);
+  tft.print(jb);
+  tft.setTextColor(C_BLEU, C_PANNEAU);
+  tft.setCursor(128, 5);
+  char bb[8];
+  snprintf(bb, sizeof(bb), "%dh", (int)lroundf(d.pAtmo));   // pression hPa
+  tft.print(bb);
+  tft.setTextColor(C_GRIS, C_PANNEAU);
+  tft.setCursor(160, 5);
+  tft.print((int)lroundf(d.tAir));                          // temperature
+  tft.print((char)247);                                     // degre
   int w = (int)strlen(tb) * 6;
   if (selTitre) {
     tft.fillRect(62, 16, w + 6, 13, C_SELECT);
@@ -2539,13 +2555,21 @@ void majTextesDefilants() {
   badgeEtaitFlash = badgeFlash;
 
   // v64 : PLUS de scrolling de titre. Le bandeau est statique : on ne le
-  // rafraichit que si la minute a change (heure) ou si l'etat de selection
-  // du titre a change (entree/sortie de sous-menu).
-  static byte derniereMinute = 0xFF;
+  // rafraichit que si une donnee de la ligne du haut a change (v74c : date,
+  // baro, tair — pas seulement la minute) ou si l'etat de selection du titre
+  // a change (entree/sortie de sous-menu).
+  static byte derniereMinute = 0xFF, dernierJour = 0xFF;
+  static int dernierBaro = -32768, dernierTair = -32768;
   static bool dernierSelTitre = false;
   bool selTitre = (profondeur == 0 && !alarmeMenuOuvert);
-  if (d.minute != derniereMinute || selTitre != dernierSelTitre) {
+  int baro = (int)lroundf(d.pAtmo), tair = (int)lroundf(d.tAir);
+  if (d.minute != derniereMinute || d.jour != dernierJour ||
+      baro != dernierBaro || tair != dernierTair ||
+      selTitre != dernierSelTitre) {
     derniereMinute = d.minute;
+    dernierJour = d.jour;
+    dernierBaro = baro;
+    dernierTair = tair;
     dernierSelTitre = selTitre;
     appliquerPaletteActive();
     dessinerTitreBandeau(titreBandeauCourant());
