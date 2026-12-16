@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <memoire.h>
+#include <capteurs.h>
 #include <journal.h>
 #include <cstdio>
 unsigned long g_ms = 0;
@@ -35,7 +36,8 @@ int main(){
   setup();
   courant->masqueFonctions = 0xFFFFFFFFUL;
   courant->alarmesMasque = (1UL<<0)|(1UL<<5);      // VENT (index 0) + fonction 5 surveillees
-  courant->seuilAlarme[0] = 120; courant->seuilBasMasque = 0;  // alerte si VENT > 12 nd (simu ~15)
+  courant->seuilAlarme[0] = 120; courant->seuilBasMasque = 0;  // alerte si VENT > 12 nd
+  d.vent = 15.0f;                              // v74d : la passerelle est aleatoire -> on force
   page = PAGE_ALERTES;
   alertesSelection = 0;
   journalAlarmesAjouter(5, false, 25.3f);          // 1 ligne de journal

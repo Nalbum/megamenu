@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <memoire.h>
+#include <capteurs.h>
 #include <journal.h>
 #include <cstdio>
 unsigned long g_ms = 0;
@@ -44,6 +45,9 @@ int main(){
   CHK(!profondeur && page == PAGE_ACCUEIL, "8 pages : tour complet sans plantage");
   etape("8 pages");
   // 2) page ALERTES : clic -> mode choix -> sortie
+  d.vent = 27.0f;                              // v74d : passerelle aleatoire -> alerte garantie
+  courant->alarmesMasque |= 1UL;
+  courant->seuilAlarme[0] = 200; courant->seuilBasMasque = 0;   // alerte si vent > 20
   page = PAGE_ALERTES;
   clic();                                      // active le mode choix
   CHK(alertesChoix, "ALERTES : 1er clic -> mode choix");

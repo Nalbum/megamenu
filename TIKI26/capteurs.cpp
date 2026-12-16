@@ -1,6 +1,7 @@
 #include "capteurs.h"
 #include "memoire.h"
 #include "i2c_capteurs.h"
+#include "nmea_passerelle.h"
 
 // ---------------------------------------------------------------------------
 //  DONNEES VIVANTES + SIMULATION
@@ -23,85 +24,15 @@ void simulerHorloge() { // Avance l'horloge a partir de la base reglable
   d.heure  = (heureBase + total / 60) % 24;
 }
 
-void simulerGPS(float t) {
-  d.latitude  = 47.500000f + 0.00015f * sin(t / 90.0f);
-  d.longitude = -3.000000f + 0.00020f * cos(t / 110.0f);
-}
-
-// v63 : OSCILLATIONS AMPLIFIEES pour les essais. Les valeurs balayent de
-// larges plages (fortes <-> faibles) et croisent regulierement les seuils
-// d'alarme par defaut : vent > 25 nd, fond < 3 m, batterie < 11,8 V, etc.
-// Les periodes restent etalees pour que les alertes se declenchent l'une
-// apres l'autre, pas toutes en meme temps.
-void simulerMeteo(float t) {
-  d.vent = 15.0f + 12.0f * sin(t / 9.0f);           // 3..27 nd : franchit 25
-  d.angle = 90.0f + 80.0f * sin(t / 13.0f);         // 10..170 deg
-  d.directionVent = 245.0f + 60.0f * sin(t / 23.0f);
-}
-
-void simulerNavigation(float t) {
-  d.vitesse = 4.5f + 3.5f * sin(t / 11.0f);         // 1..8 nd
-  d.fond = 9.0f + 7.5f * sin(t / 17.0f);            // 1.5..16.5 m : passe sous 3
-  d.cap = 210.0f + 25.0f * sin(t / 7.0f);
-}
-
-void simulerEnergie(float t) {
-  d.v200 = 12.5f + 1.1f * sin(t / 19.0f);           // 11.4..13.6 V : passe sous 11.8
-  d.i200 = -2.0f + 9.0f * sin(t / 14.0f);           // -11..7 A
-  d.soc = 60.0f + 25.0f * sin(t / 47.0f);           // 35..85 %
-  d.vMot = 12.8f;
-  d.pPV = 60.0f + 55.0f * sin(t / 21.0f);           // 5..115 W
-  d.pEol = 25.0f + 24.0f * sin(t / 8.0f);           // 1..49 W
-}
-
-void simulerMachine(float t) {
-  d.tEau = 14.0f + 0.5f * sin(t / 60.0f);
-  d.moteur = false;
-  d.carburant = 35.0f;
-}
-
-// ---------------------------------------------------------------------------
-//  NOUVEAU v60 : capteurs NMEA 2000 simules (20 fonctions supplementaires).
-//  Chaque PGN du bus est remplace par une valeur fictive plausible : le jour
-//  ou le vrai bus sera branche, seule cette fonction changera.
-// ---------------------------------------------------------------------------
-void simulerNMEA2000(float t) {
-  // PGN 127488/127489 : moteur (RPM, temperature, pression huile, alternateur)
-  d.rpm   = 1500.0f + 400.0f * sin(t / 13.0f);
-  d.tMot  = 78.0f + 4.0f * sin(t / 97.0f);
-  d.pHuil = 3.2f + 0.4f * sin(t / 29.0f);
-  d.vAlt  = 14.2f + 0.2f * sin(t / 37.0f);
-  // PGN 130310/130311/130312 : meteo et ambiance
-  d.tAir  = 18.0f + 3.0f * sin(t / 230.0f);
-  d.pAtmo = 1013.0f + 6.0f * sin(t / 310.0f);
-  d.humi  = 65.0f + 8.0f * sin(t / 140.0f);
-  d.tFri  = 4.0f + 1.5f * sin(t / 180.0f);
-  // PGN 127505 : niveaux de liquides
-  d.eauPot = 70.0f + 15.0f * sin(t / 400.0f);
-  // PGN 127245/127257 : safran, gite, tangage
-  d.saf  = 10.0f * sin(t / 23.0f);
-  d.gite = 12.0f * sin(t / 21.0f);
-  d.tang = 4.0f * sin(t / 15.0f);
-  // PGN 128275 : loch (distance totale cumulee, ~4.5 nd moyens)
-  d.logm = 1240.0f + t * 0.00125f;
-  // PGN 129291 : derive (courant)
-  d.derive = 0.8f + 0.5f * sin(t / 45.0f);
-  // PGN 127508 : temperature batteries
-  d.tBat = 28.0f + 2.0f * sin(t / 260.0f);
-  // Courants solaire / eolien (coherents avec les puissances simulees)
-  d.iPV  = d.pPV / (d.v200 > 1.0f ? d.v200 : 12.0f);
-  d.iEol = d.pEol / (d.v200 > 1.0f ? d.v200 : 12.0f);
-  // PGN 130577 : route fond (COG) ; PGN 130306 : vent vrai
-  d.route    = d.cap + 5.0f * sin(t / 17.0f);
-  d.ventVrai = 14.0f + 6.0f * sin(t / 23.0f);
-}
+// v74d : les six anciens simulateurs (GPS, meteo, navigation, energie,
+// machine, NMEA2000) sont remplaces par le bloc nmea_passerelle.cpp —
+// une passerelle serie simulee aux dynamiques coherentes et aleatoires.
+// simulerHorloge() reste ici : la RTC (v74b) l'ecrase quand elle repond.
 
 void lireDonnees() {
 #if SIMULATION_ACTIVEE
-  float t = millis() / 1000.0f;
-  simulerHorloge(); simulerGPS(t); simulerMeteo(t);
-  simulerNavigation(t); simulerEnergie(t); simulerMachine(t);
-  simulerNMEA2000(t);
+  simulerHorloge();
+  passerelleTic();      // v74d : passerelle simulee (dynamiques realistes)
 #endif
   capteursI2C_tic();    // v74b : DS3231/BMP180 presentes -> ils ecrasent la simu
 }
