@@ -156,6 +156,7 @@ byte ligneDeFonctionAlarme(byte fon);     // Index reel -> ligne (255 si absente
 // ---- NAVIGATION --------------------------------------------------------------
 void fermerEcrans();
 void bip(int ms, int vol, int freq);      // Buzzer (implementation dans le .ino)
+void bipMultiple(byte n);                 // v72u : n petits bips rapides (clic x1, double x2, long x4)
 void apercuSon(int8_t* val);              // v63 : ecoute immediate d'un reglage son
 void flashBadge();                        // v62 : feedback visuel sur le badge page
 extern unsigned long tFlashBadge;
@@ -176,9 +177,9 @@ void actionTourner(int crans);
 // ---- SONS : durees FIXES (v67, plus reglables dans le menu) -----------------
 // Hierarchie garantie par construction : clic < double-clic < clic long.
 // Pour changer les durees : une seule ligne a modifier ici.
-// v71 : les durees de bip ne sont plus des constantes — chaque geste a SA
-// duree reglable dans REGLAGES > SON (champs clicMs/dblDuree/longDuree/
-// alrmDuree de la memoire EEPROM).
+// v72u : le double-clic et le clic long jouent le MEME petit clic que le
+// clic simple (x2 et x4) — seul clicMs reste reglable dans REGLAGES > SON,
+// avec l'alarme (champs clicMs/alrmDuree de la memoire EEPROM).
 
 // ---- DESSIN : primitives + popups -------------------------------------------
 void dessinerAide(const __FlashStringHelper* texte);
@@ -240,6 +241,9 @@ void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
 void majJournalBord();               // v72t : rafraichi si le contenu change
+extern bool journalReglages;         // v72u : sous-menu (provisoire) du journal
+extern byte journalReglagesSel;      // v72u : ligne choisie dans ce sous-menu
+void dessinerJournalReglages();      // v72u
 void dessinerSelectionPagePrincipale();
 void dessinerLigneSelectionPage(byte i);
 void dessinerPickerAccueil();

@@ -149,6 +149,11 @@ bool popupMemoire = false;
 byte popupMemoireSelection = 0;
 bool pagePicker = false, homePicker = false;
 byte pagePickerSelection = 0, pickerSelection = 0;
+bool journalReglages = false;             // v72u : sous-menu (provisoire) du journal
+byte journalReglagesSel = 0;
+#define JOURNAL_REGLAGES_LIGNES 4
+void dessinerLigneJournalReglages(byte k);   // utilises plus bas (prototypes)
+static void validerJournalReglages();
 bool mareeOuvert = false;                 // v70 : ecran CALCUL DE MAREE
 byte mareeChamp = 0;                      // 0=h.ref 1=haut.ref 2=h.opp 3=haut.opp
 bool mareeEdition = false;                // Edition de la case selectionnee
@@ -259,12 +264,6 @@ const char P_COUPER[]  PROGMEM = "Couper ecran";
 const char P_S_CD[]  PROGMEM = "Clic court duree ms";
 const char P_S_CF[]  PROGMEM = "Clic court tonalite";
 const char P_S_CV[]  PROGMEM = "Clic court volume";
-const char P_S_DD[]  PROGMEM = "2x clic duree ms";
-const char P_S_DQ[]  PROGMEM = "2x clic tonalite";
-const char P_S_DV[]  PROGMEM = "2x clic volume";
-const char P_S_LD[]  PROGMEM = "Clic long duree ms";
-const char P_S_LQ[]  PROGMEM = "Clic long tonalite";
-const char P_S_LV[]  PROGMEM = "Clic long volume";
 const char P_S_AD[]  PROGMEM = "Alarme duree ms";
 const char P_S_AQ[]  PROGMEM = "Alarme tonalite";
 const char P_S_AV[]  PROGMEM = "Alarme volume";
@@ -385,19 +384,14 @@ MENU(mEcran, TT_ECRAN,
   ACTION(P_COUPER, couperEcran)
 );
 // v63 : SON = tout ce qui s'entend, range par geste (clic court, double-clic,
-// clic long, alarme). Volumes mini 1 (une option dediee coupe chaque son).
+// alarme). v72u : le double-clic et le clic long jouent le MEME petit clic
+// (x2 et x4) : ils se reglent avec le clic simple. Volumes mini 1.
 // Tous ces reglages vivent dans le profil : compatibles MEM 1/2, sauvegarde
 // differee automatique (marquerDirty est appele par le moteur de menus).
 MENU(mSon, TT_SON,
   NOMBRE (P_S_CD, basic.clicMs,      1, 60, 5),
   NOMBRED(P_S_CF, basic.clicFreq,    5, 40, 1, 10),
   NOMBRE (P_S_CV, basic.volumeClic,  1, 10, 1),
-  NOMBRE (P_S_DD, basic.dblDuree,   10, 100, 5),
-  NOMBRED(P_S_DQ, basic.dblFreq,     5, 40, 1, 10),
-  NOMBRE (P_S_DV, basic.dblVolume,   1, 10, 1),
-  NOMBRE (P_S_LD, basic.longDuree,  30, 120, 5),
-  NOMBRED(P_S_LQ, basic.longFreq,    5, 40, 1, 10),
-  NOMBRE (P_S_LV, basic.longVolume,  1, 10, 1),
   NOMBRE (P_S_AD, basic.alrmDuree,  50, 120, 5),
   NOMBRED(P_S_AQ, basic.alrmFreq,    5, 40, 1, 10),
   NOMBRE (P_S_AV, basic.volumeAlarme, 1, 10, 1),
@@ -544,6 +538,8 @@ void fermerEcrans() {
   pagePicker = false;
   homePicker = false;
   homePickerFenetre = 0;
+  journalReglages = false;        // v72u : ferme aussi le sous-menu du journal
+  journalReglagesSel = 0;
   foncBrowse = false;             // v72f : ferme aussi le navigateur de fonctions
   foncPicker = false;             // v72m : ferme aussi le selecteur dedie
   foncPickerSel = 0;
@@ -749,15 +745,11 @@ void chargerInstrumentsAccueil() {
 // tonalite, volume), on rejoue immediatement le GESTE correspondant avec les
 // valeurs en cours : on entend le resultat sans attendre le vrai declencheur.
 // v67 : les durees etant fixes, l'apercu ne joue que tonalite + force du
-// reglage modifie. Les durees viennent de la memoire (clicMs, dblDuree,
-// longDuree, alrmDuree) : l apercu suit exactement les reglages.
+// reglage modifie. v72u : le clic (aussi rejoue x2/x4 pour le double et le
+// long) et l'alarme suivent la memoire (clicMs, alrmDuree).
 void apercuSon(int8_t* val) {
-  if (val == &courant->clicFreq || val == &courant->volumeClic)
-    bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
-  else if (val == &courant->dblFreq || val == &courant->dblVolume)
-    bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);
-  else if (val == &courant->longFreq || val == &courant->longVolume)
-    bip(courant->longDuree, courant->longVolume, courant->longFreq * 100);
+  if (val == &courant->clicMs || val == &courant->clicFreq || val == &courant->volumeClic)
+    bipMultiple(1);        // v72u : apercu du petit clic unique
   else if (val == &courant->alrmFreq || val == &courant->volumeAlarme)
     bip(courant->alrmDuree, courant->volumeAlarme, courant->alrmFreq * 100);
 }
@@ -802,6 +794,7 @@ void actionClic() {
   // v72m : SELECTEUR DEDIE. Clic -> la page fonction choisie.
   if (foncPicker) {
     foncPicker = false;
+    foncBrowse = true;                      // v72u : il MANQUAIT l'ouverture de
     foncBrowseSel = (foncPickerSel < foncNbPages) ? foncPickerSel : 0;
     dessinerMenu();
     return;
@@ -825,6 +818,12 @@ void actionClic() {
       mareeEdition = true;                    // Passe en edition de la case
       dessinerChampMaree(mareeChamp);
     }
+    return;
+  }
+
+  // v72u : SOUS-MENU DU JOURNAL DE BORD (provisoire).
+  if (journalReglages) {
+    validerJournalReglages();
     return;
   }
 
@@ -1021,25 +1020,11 @@ void actionClic() {
       return;
     }
     if (page == PAGE_JOURNAL) {
-      // v72t : clic = navigation dans les jours enregistres (du plus ancien
-      // au jour en cours). Arithmetique naive sur le jour du mois.
-      byte plusAncien = d.jour;
-      for (byte i = 0; i < journalAlarmesNombre(); i++) {
-        byte j = journalAlarmesEntree(i).jour;
-        if (j && j < plusAncien) plusAncien = j;
-      }
-      for (byte i = 0; i < journalPositifNombre(); i++) {
-        byte j = journalPositifEntree(i).jour;
-        if (j && j < plusAncien) plusAncien = j;
-      }
-      if (journalJourAffiche == 0) {
-        if (plusAncien < d.jour) journalJourAffiche = plusAncien;
-      } else if (journalJourAffiche <= plusAncien) {
-        journalJourAffiche = 0;                // retour a aujourd'hui
-      } else {
-        journalJourAffiche--;                  // jour plus recent
-      }
-      dessinerJournal();
+      // v72u : le clic ouvre le SOUS-MENU (provisoire) du journal de bord ;
+      // la navigation dans les jours s'y trouve (JOUR PRECEDENT/SUIVANT).
+      journalReglages = true;
+      journalReglagesSel = 0;
+      dessinerJournalReglages();
       return;
     }
     if (page == PAGE_ALERTES) {
@@ -1179,6 +1164,19 @@ void actionTourner(int crans) {
       appliquerPaletteActive();
       dessinerBoutonPopupMemoire(ancienne);
       dessinerBoutonPopupMemoire(popupMemoireSelection);
+    }
+    return;
+  }
+
+  // v72u : sous-menu du journal — l'encodeur y deplace la selection.
+  if (journalReglages) {
+    byte ancienne = journalReglagesSel;
+    journalReglagesSel =
+        (byte)((journalReglagesSel + crans % JOURNAL_REGLAGES_LIGNES + JOURNAL_REGLAGES_LIGNES)
+               % JOURNAL_REGLAGES_LIGNES);
+    if (ancienne != journalReglagesSel) {
+      dessinerLigneJournalReglages(ancienne);
+      dessinerLigneJournalReglages(journalReglagesSel);
     }
     return;
   }
@@ -2433,39 +2431,61 @@ void dessinerZoneJournalAlertes() {
 // texte BLEU qui defile horizontalement. Historique dedie de 10 entrees
 // (journal.h) : au-dela, la plus ancienne est ecrasee, comme le journal des
 // alarmes rouges.
+// v72u : UNE entree a la fois, rotation toutes les 3 s (le defilement etait
+// trop lent et saccade). Fond PLUS CLAIR (C_PANNEAU) que les 2 zones
+// au-dessus et en-dessous. Redessin seulement si l'entree affichee change.
+static bool bandeauPosVisible = false;
+static uint16_t bandeauPosEmpreinte = 0xFFFF;
+static byte bandeauPosIndex = 0;
+static unsigned long bandeauPosDebut = 0;
+
 void majBandeauPositifAlertes() {
-  static bool etaitVisible = false;
   byte nb = journalPositifNombre();
   if (!nb) {
-    if (etaitVisible) { tft.fillRect(0, 150, 240, 10, C_NUIT); etaitVisible = false; }
+    if (bandeauPosVisible) {
+      tft.fillRect(0, 150, 240, 10, C_NUIT);
+      bandeauPosVisible = false;
+      bandeauPosEmpreinte = 0xFFFF;
+      bandeauPosIndex = 0;
+    }
     return;
   }
-  etaitVisible = true;
-  char txt[260];
-  int n = snprintf(txt, sizeof(txt), "POSITIF : ");
-  for (byte i = 0; i < nb && n < (int)sizeof(txt) - 32; i++) {
-    const EntreeJournal& e = journalPositifEntree(i);
-    char nom[12], un[6], v[10];
-    bool ok = (e.fon >= 0 && e.fon < (int)NB_FONCTIONS);
-    if (ok) {
-      lireNomInstrument((byte)e.fon, nom, sizeof(nom));
-      lireUniteInstrument((byte)e.fon, un, sizeof(un));
-      dtostrf(e.val10 / 10.0f, 1, decimalesInstrument((byte)e.fon), v);
-    } else {
-      snprintf(nom, sizeof(nom), "?"); un[0] = 0;
-      dtostrf(e.val10 / 10.0f, 1, 1, v);
-    }
-    n += snprintf(txt + n, (size_t)(sizeof(txt) - n), "%u:%02u %s %s%s   ",
-                  (unsigned)e.heure, (unsigned)e.minute, nom, v, un);
+  if (!bandeauPosVisible) { bandeauPosDebut = millis(); bandeauPosIndex = 0; }
+  else if (millis() - bandeauPosDebut >= 3000UL) {
+    bandeauPosDebut = millis();
+    bandeauPosIndex = (bandeauPosIndex + 1) % nb;
   }
-  tft.fillRect(0, 150, 240, 10, C_NUIT);
-  dessinerTexteDefilant(6, 151, 228, txt, C_BLEU, C_NUIT);
+  bandeauPosVisible = true;
+  byte i = bandeauPosIndex % nb;
+  const EntreeJournal& e = journalPositifEntree(i);
+  char nom[12], un[6], v[10];
+  bool ok = (e.fon >= 0 && e.fon < (int)NB_FONCTIONS);
+  if (ok) {
+    lireNomInstrument((byte)e.fon, nom, sizeof(nom));
+    lireUniteInstrument((byte)e.fon, un, sizeof(un));
+    dtostrf(e.val10 / 10.0f, 1, decimalesInstrument((byte)e.fon), v);
+  } else {
+    snprintf(nom, sizeof(nom), "?"); un[0] = 0;
+    dtostrf(e.val10 / 10.0f, 1, 1, v);
+  }
+  uint16_t h = (uint16_t)((uint8_t)e.fon * 31 + e.val10 + e.heure * 7 + e.minute * 13 + i * 3);
+  if (h == bandeauPosEmpreinte) return;          // rien de change : pas de dessin
+  bandeauPosEmpreinte = h;
+  char txt[48];
+  snprintf(txt, sizeof(txt), "%u:%02u %s %s%s", (unsigned)e.heure, (unsigned)e.minute, nom, v, un);
+  tft.fillRect(0, 150, 240, 10, C_PANNEAU);
+  tft.setTextSize(1);
+  tft.setTextColor(C_BLEU, C_PANNEAU);
+  tft.setCursor(6, 151);
+  tft.print(txt);
 }
 
 void dessinerPageAlertes() {
   appliquerTheme(themeActuel);
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
+  bandeauPosVisible = false;           // v72u : le bandeau se redessinera entier
+  bandeauPosEmpreinte = 0xFFFF;
   alertesChoix = false;                // v72m : chaque affichage complet repart neutre
   dessinerBandeau(TT_ALERTES, dessinerIconeAlarme, C_ROSE);
   byte liste[33];
@@ -3565,6 +3585,7 @@ void dessinerMenuFond() {
   if (popupMemoire) { dessinerPopupMemoire(); return; }   // correctif v59
   if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
   if (homePicker) { dessinerPickerAccueil(); return; }
+  if (journalReglages) { dessinerJournalReglages(); return; }   // v72u
   if (foncPicker) { dessinerFoncPicker(); return; }         // v72m : selecteur dedie
   if (foncBrowse) { dessinerPageFonction(true); return; }   // v72f
   if (mareeOuvert) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
@@ -3798,23 +3819,116 @@ void dessinerJournal() {
     tft.print((unsigned)d.mois);
   }
   for (byte t = 0; t < 8; t++) dessinerTrancheJournal(t, 52 + t * 21);
-  dessinerAide(journalJourAffiche ? F("Clic: jour + recent | Tourner: pages")
-                                  : F("Clic: jour - ancien | Tourner: pages"));
+  dessinerAide(journalJourAffiche ? F("Clic: reglages | Tourner: pages")
+                                  : F("Clic: reglages | Tourner: pages"));
 }
 
-// Rafraichissement 1 Hz : redessin SEULEMENT si le contenu a change.
-void majJournalBord() {
-  uint16_t h = (uint16_t)(journalJourAffiche * 31 + d.heure / 3 + 5);
+// ---------------------------------------------------------------------------
+//  v72u : SOUS-MENU (PROVISOIRE) DU JOURNAL DE BORD — le clic simple ouvre un
+//  petit menu : navigation dans les jours + emplacement pour les futurs
+//  reglages de la page. Double-clic ou RETOUR pour le fermer.
+// ---------------------------------------------------------------------------
+static byte journalJourLePlusAncien() {
+  byte plusAncien = d.jour;
+  for (byte i = 0; i < journalAlarmesNombre(); i++) {
+    byte j = journalAlarmesEntree(i).jour;
+    if (j && j < plusAncien) plusAncien = j;
+  }
+  for (byte i = 0; i < journalPositifNombre(); i++) {
+    byte j = journalPositifEntree(i).jour;
+    if (j && j < plusAncien) plusAncien = j;
+  }
+  return plusAncien;
+}
+
+void dessinerLigneJournalReglages(byte k) {
+  static const char* LIGNES[JOURNAL_REGLAGES_LIGNES] = {
+      "JOUR PRECEDENT", "JOUR SUIVANT", "REGLAGES : A VENIR", "RETOUR"};
+  int y = 60 + k * 28;
+  bool sel = (k == journalReglagesSel);
+  tft.fillRect(8, y - 6, 224, 22, sel ? C_BLANC : C_NUIT);
+  tft.setTextSize(1);
+  tft.setTextColor(sel ? C_NUIT : (k == 2 ? C_GRIS : C_BLANC),
+                   sel ? C_BLANC : C_NUIT);
+  tft.setCursor(16, y + 4);
+  tft.print(LIGNES[k]);
+}
+
+void dessinerJournalReglages() {
+  appliquerTheme(themeActuel);
+  tft.setFont(NULL);
+  tft.fillScreen(C_NUIT);
+  dessinerBandeau(TT_JOURNAL, dessinerIconeJournal, C_MENTHE);
+  for (byte k = 0; k < JOURNAL_REGLAGES_LIGNES; k++) dessinerLigneJournalReglages(k);
+}
+
+static void validerJournalReglages() {
+  switch (journalReglagesSel) {
+    case 0: {                                    // JOUR PRECEDENT
+      byte plusAncien = journalJourLePlusAncien();
+      if (journalJourAffiche == 0) {
+        if (plusAncien < d.jour) journalJourAffiche = plusAncien;
+      } else if (journalJourAffiche <= plusAncien) {
+        journalJourAffiche = 0;                  // retour a aujourd'hui
+      } else {
+        journalJourAffiche--;                    // jour plus recent
+      }
+      journalReglages = false;
+      dessinerJournal();
+      break;
+    }
+    case 1: {                                    // JOUR SUIVANT
+      if (journalJourAffiche) {
+        journalJourAffiche =
+            (byte)(journalJourAffiche + 1 >= d.jour ? 0 : journalJourAffiche + 1);
+        journalReglages = false;
+        dessinerJournal();
+      }
+      break;
+    }
+    case 2:                                      // provisoire : rien a regler
+      break;
+    default:                                     // RETOUR
+      journalReglages = false;
+      dessinerJournal();
+      break;
+  }
+}
+
+// v72u : EMPREINTE PAR TRANCHE — le tableau complet ne clignote plus. Une
+// tranche n'est effacee/redessinee que si SON contenu a change.
+static uint16_t empreinteTrancheJournal(byte t) {
+  uint16_t h = (uint16_t)(journalJourAffiche * 31 + d.jour * 17 + t * 7 + 5);
   for (byte i = 0; i < journalAlarmesNombre(); i++) {
     const EntreeJournal& e = journalAlarmesEntree(i);
-    h = (uint16_t)(h * 31 + e.heure + e.val10 + (uint16_t)(uint8_t)e.fon * 7 + e.jour * 11);
+    if ((e.heure / 3) != t) continue;
+    h = (uint16_t)(h * 31 + e.heure + e.minute + e.val10 + (uint16_t)(uint8_t)e.fon * 7 + e.jour * 11);
   }
   for (byte i = 0; i < journalPositifNombre(); i++) {
     const EntreeJournal& e = journalPositifEntree(i);
-    h = (uint16_t)(h * 31 + e.heure + e.val10 + (uint16_t)(uint8_t)e.fon * 13 + e.jour * 17 + 1);
+    if ((e.heure / 3) != t) continue;
+    h = (uint16_t)(h * 31 + e.heure + e.minute + e.val10 + (uint16_t)(uint8_t)e.fon * 13 + e.jour * 17 + 1);
   }
-  static uint16_t empreinte = 0xFFFF;
-  if (h != empreinte) { empreinte = h; dessinerJournal(); }
+  return h;
+}
+
+// Rafraichissement 1 Hz : redessin SEULEMENT des tranches modifiees.
+void majJournalBord() {
+  static uint16_t empreintes[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  static bool pretes = false;
+  if (!pretes) {
+    for (byte t = 0; t < 8; t++) empreintes[t] = empreinteTrancheJournal(t);
+    pretes = true;
+    return;
+  }
+  for (byte t = 0; t < 8; t++) {
+    uint16_t h = empreinteTrancheJournal(t);
+    if (h == empreintes[t]) continue;
+    empreintes[t] = h;
+    int y = 52 + t * 21;
+    tft.fillRect(0, y - 2, 240, 19, C_NUIT);   // tranche seule + son separateur
+    dessinerTrancheJournal(t, y);
+  }
 }
 
 // ===========================================================================

@@ -83,19 +83,21 @@ void setLed(int r, int v, int b) {
 
 void animerLed() {
   unsigned long t = millis();
-  // v72k : clignotement UNIFIE, bref (40 ms par 250 ms) pour economiser.
+  // v72k : clignotement UNIFIE, bref (40 ms) pour economiser.
+  // v72u : cycles RALENTIS — vert/bleu (seuil positif) et vert normal 6 fois
+  // plus lents (cycle 1,5 s) ; rouge d'alarme 2 fois plus lent (1 s).
   if (alerteQuelconque()) {
-    setLed((t / 250) % 2 ? 255 : 0, (t / 250) % 2 ? 100 : 0, 0);
+    setLed((t / 500) % 2 ? 255 : 0, (t / 500) % 2 ? 100 : 0, 0);
   } else if (causePositif()) {
     // Seuil positif atteint : meme clignotement bref, VERT et BLEU alternes.
-    bool flash = (t % 250) < 40;
-    bool bleu = (t / 250) % 2;
+    bool flash = (t % 1500) < 40;
+    bool bleu = (t / 1500) % 2;
     setLed(0, (flash && !bleu) ? 200 : 0, (flash && bleu) ? 200 : 0);
   } else if (ecranNoir || veilleEcran) {
     setLed(0, 0, 0);                       // Veille : LED eteinte (economie)
   } else {
-    // Temps normal, tout est OK : clignotement VERT rapide et bref.
-    setLed(0, (t % 250) < 40 ? 200 : 0, 0);
+    // Temps normal, tout est OK : clignotement VERT bref, cycle lent.
+    setLed(0, (t % 1500) < 40 ? 200 : 0, 0);
   }
 }
 
@@ -180,6 +182,19 @@ void bip(int ms, int vol, int freq) {
   ICR3 = top;
   OCR3A = (top / 2) * vol * vol / 100;
   finBip = millis() + ms;
+}
+
+// v72u : le clic simple = 1 TRES court bip, le double = le meme x2, le long =
+// le meme x4. Multiples TRES rapides (total < 0,5 s). Les durees/frequences/
+// volumes separes du double et du long ne servent plus : tout derive du clic.
+void bipMultiple(byte n) {
+  int d = courant->clicMs;
+  if (d > 60) d = 60;
+  for (byte i = 0; i < n; i++) {
+    if (i) delay(60);
+    bip(d, courant->volumeClic, courant->clicFreq * 100);
+    delay(d);
+  }
 }
 
 void gererBip() {
@@ -272,7 +287,7 @@ void loop() {
       // plusieurs alertes : silence x min (reglage delaiSilence) + page
       // ALERTES. Sinon : retour a la page principale (ACCUEIL).
       ecranNoir = false;
-      bip(courant->longDuree, max(courant->longVolume, 3), courant->longFreq * 100);              // v71 : duree reglable
+      bipMultiple(4);             // v72u : le meme petit clic, quadruple
       if (veilleAlarme) {
         // v68 : depuis la popup de veille -> silence x min puis retour en
         // veille CLASSIQUE (ecran coupe, sans popup). La LED continue de
@@ -325,7 +340,7 @@ void loop() {
       // v63 : LOGIQUE UNIQUE sur toutes les pages. Dans un menu : remonte
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
       // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
-      bip(courant->dblDuree, courant->dblVolume, courant->dblFreq * 100);        // v71 : duree reglable
+      bipMultiple(2);             // v72u : le meme petit clic, double
       if (pagePicker) {                             // Deja dans le selecteur
         pagePicker = false;                         // -> on le ferme
         dessinerMenu();
@@ -349,6 +364,9 @@ void loop() {
         dessinerMenu();                             // preslectionnee)
       } else if (foncBrowse) {                      // v72m : page fonction ->
         ouvrirFoncPicker();                         // selecteur de pages dedie
+        dessinerMenu();
+      } else if (journalReglages) {                 // v72u : sous-menu journal
+        journalReglages = false;                    // -> retour au journal
         dessinerMenu();
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         // v72f : remonte CRAN PAR CRAN comme dans les menus : la fiche
@@ -374,7 +392,7 @@ void loop() {
       // v63 : le bip de clic est joue AVANT l'action, pour qu'un eventuel
       // APERCU sonore (reglages du son) soit entendu par-dessus.
       if (courant->sonClic && !causeAlarme())
-        bip(courant->clicMs, courant->volumeClic, courant->clicFreq * 100);
+        bipMultiple(1);           // v72u : 1 tres court bip
       if (btn == 1) {
         if (!profondeur) flashBadge();              // v62 : feedback badge page
         actionClic();
@@ -564,7 +582,7 @@ void loop() {
         indexGrappe = (byte)((indexGrappe + 1) % nbGrappe);
       }
       majAccueil();
-    } else if (!profondeur && page == PAGE_JOURNAL) {
+    } else if (!profondeur && page == PAGE_JOURNAL && !journalReglages) {
       majJournalBord();               // v72t : tableau des tranches de 3 h
     } else if (profondeur) {
       rafraichirInfosModifiees();
