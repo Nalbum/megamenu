@@ -174,6 +174,10 @@ int lireBouton() {   // 0=rien  1=clic simple (confirme apres la fenetre)
 // ============================================================================
 unsigned long finBip = 0;
 
+#ifdef __AVR__
+#include <avr/wdt.h>            // v74a : watchdog (le Mega redemarre seul)
+#endif
+
 void bip(int ms, int vol, int freq) {
   if (vol <= 0) return;
   unsigned top = 2000000UL / freq - 1;
@@ -245,6 +249,10 @@ void setup() {
   tft.setSPISpeed(VITESSE_SPI);
   tft.setRotation(2);
   dessinerMenu();
+  rafraichirCRC();              // v74a : l'etat ecrit au boot devient la reference
+#ifdef __AVR__
+  wdt_enable(WDTO_4S);          // v74a : si le Mega bloque, il redemarre seul
+#endif
 }
 
 // ============================================================================
@@ -254,6 +262,11 @@ void loop() {
   static unsigned long tMaj = 0, tAlarme = 0, tGeste = 0;
   static unsigned long tInstantane = 0;   // NOUVEAU : timer des instantanes
   static bool popupEtaitVisible = false;
+  static unsigned long tCRC = 0;          // v74a : rafraichit le CRC toutes les 10 min
+#ifdef __AVR__
+  wdt_reset();                            // v74a
+#endif
+  if (millis() - tCRC > 600000UL) { tCRC = millis(); rafraichirCRC(); }
 
   lireDonnees();                // CORRECTIF v72e : simu/capteurs relus A CHAQUE
                                 // tour (elles etaient restees figees au demarrage,

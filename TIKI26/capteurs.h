@@ -104,7 +104,10 @@ extern bool alarmeAcquitee;                // Sonnerie deja acquitee
 extern int8_t alerteRecente;               // 0=cale, 1..32=instrument, -1=aucune
 extern uint32_t masqueAlarmePrecedent;     // Memoire pour detecter changements
 
-bool enAlerte(byte i);           // La fonction i depasse-t-elle son seuil ?
+// La fonction i depasse-t-elle son seuil (avec hysteresis v74a) ?
+bool enAlerte(byte i);
+void reinitialiserHysteresis();      // v74a : remise a zero (changement de memoire)
+int8_t tendanceInstrument(byte i);   // v74a : +1 monte, -1 descend, 0 stable (10 min)
 uint32_t causeAlarme();          // bit i = fonction i en alerte
 bool seuilPosAtteint(byte i);    // v72h : seuil POSITIF atteint (sens oppose)
 uint32_t causePositif();         // v72h : bit i = fonction i au seuil positif

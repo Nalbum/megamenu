@@ -568,6 +568,7 @@ void switcherVersMemoire(byte n) {
   if (n < 1 || n > 2) return;
   copierRelaisDansProfilCourant();
   chargerMode(n);
+  reinitialiserHysteresis();     // v74a : les seuils changent de memoire
 }
 
 void appliquerActionDifferee() {

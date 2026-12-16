@@ -95,6 +95,7 @@ void majValeurCarte(byte slot, bool force) {
   construireMoyennesTxt((byte)ins, moy, sizeof(moy));
   uint16_t h = 0;
   for (const char* p = moy; *p; p++) h = h * 31 + (uint8_t)*p;
+  h = (uint16_t)(h * 7 + tendanceInstrument((byte)ins));   // v74a : fleche incluse
   if (force || scaled != anciennes[slot] || h != empreinteMoy[slot]) {
     // v67 : cartes 119 x 68, collees aux bords (2 x 2)
     int x = (slot % 2 == 0) ? 0 : 121, y = (slot < 2) ? 38 : 110;
@@ -112,6 +113,16 @@ void majValeurCarte(byte slot, bool force) {
     tft.setTextColor(C_GRIS, C_PANNEAU);
     tft.setCursor(tft.getCursorX() + 3, y + 35);
     tft.print(ul);
+    // v74a : fleche de TENDANCE (variation sur 10 min) apres l'unite.
+    // MENTHE = monte, ROSE = descend ; aucun lien avec les alarmes.
+    int8_t tnd = tendanceInstrument((byte)ins);
+    if (tnd) {
+      int xa = tft.getCursorX() + 4;
+      if (xa + 6 <= x + 110) {
+        if (tnd > 0) tft.fillTriangle(xa, y + 42, xa + 5, y + 42, xa + 2, y + 37, C_MENTHE);
+        else         tft.fillTriangle(xa, y + 37, xa + 5, y + 37, xa + 2, y + 42, C_ROSE);
+      }
+    }
     // Ligne 4 : MOYENNES en bas a droite, SOUS la barre de seuil
     tft.setTextSize(1);
     tft.setTextColor(C_BLEU, C_PANNEAU);

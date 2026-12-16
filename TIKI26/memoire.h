@@ -244,6 +244,8 @@ void copierRelaisDansProfilCourant();
 // ---------------------------------------------------------------------------
 //  LECTURE / ECRITURE / REGLES ANTI-USURE
 // ---------------------------------------------------------------------------
+void verifierIntegrite();            // v74a : CRC au boot (corruption -> usine)
+void rafraichirCRC();                // v74a : CRC a rafraichir apres les ecritures
 void charger();               // Lecture + migrations au demarrage
 void marquerDirty();          // Un reglage a change -> ecrire plus tard
 void sauverForce();           // Ecriture immediate (reset profil, migration)

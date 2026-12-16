@@ -391,18 +391,45 @@ bool alarmeAcquitee = false;
 int8_t alerteRecente = -1;
 uint32_t masqueAlarmePrecedent = 0;
 
+// v74a : HYSTERESIS — une alarme declenchee reste ACCROCHEE tant que la
+// valeur n'est pas rentree de 10 % au-dela du seuil. Une valeur qui oscille
+// au ras du seuil ne fait plus sonner/eteindre l'alarme en rafale.
+static uint32_t alertesAccrochees = 0;
+
+void reinitialiserHysteresis() { alertesAccrochees = 0; }
+
 bool enAlerte(byte i) {
   if (i >= NB_FONCTIONS) return false;
-  if (!(courant->masqueFonctions & (1UL << i))) return false; // Fonction desactivee
-  if (!(courant->alarmesMasque & (1UL << i))) return false; // Non surveillee
+  uint32_t bit = 1UL << i;
+  if (!(courant->masqueFonctions & bit)) { alertesAccrochees &= ~bit; return false; }
+  if (!(courant->alarmesMasque & bit))   { alertesAccrochees &= ~bit; return false; }
   // v72r : POSITIF coche = l'alarme change de SENS pour cette fonction :
   // plus JAMAIS d'alerte negative (popup, journal, alarmes en cours). Le
   // depassement positif s'affiche en bleu + bandeau POSITIF de la page
   // ALERTES, ce n'est pas une alarme.
-  if (courant->seuilPosMasque & (1UL << i)) return false;
+  if (courant->seuilPosMasque & bit)     { alertesAccrochees &= ~bit; return false; }
   float seuil = courant->seuilAlarme[i] / 10.0f;
   float v = valeurInstrument(i);
-  return (courant->seuilBasMasque & (1UL << i)) ? (v < seuil) : (v > seuil);
+  bool bas = (courant->seuilBasMasque & bit) != 0;
+  bool depasse = bas ? (v < seuil) : (v > seuil);
+  if (depasse) { alertesAccrochees |= bit; return true; }
+  float marge = fabsf(seuil) * 0.10f;      // 0 si seuil nul : pas d'hysteresis
+  bool rentree = bas ? (v > seuil + marge) : (v < seuil - marge);
+  if (rentree) alertesAccrochees &= ~bit;
+  return (alertesAccrochees & bit) != 0;
+}
+
+// v74a : TENDANCE — variation sur les 10 dernieres minutes (moyennes-minute
+// deja en RAM, aucun cout). +1 = monte nettement, -1 = descend, 0 = stable
+// ou historique insuffisant. Sert aux fleches des cartes, sans alarme.
+int8_t tendanceInstrument(byte i) {
+  if (i >= NB_FONCTIONS || moyMinCount < 11) return 0;
+  int16_t recente  = moyMinute[i][(byte)((moyMinPos + 29) % 30)];
+  int16_t ancienne = moyMinute[i][(byte)((moyMinPos + 19) % 30)];
+  int16_t delta = (int16_t)(recente - ancienne);
+  if (delta > 9)  return 1;    // plus de ~0,9 unite en 10 minutes
+  if (delta < -9) return -1;
+  return 0;
 }
 
 uint32_t causeAlarme() {           // Un bit par fonction, SANS les cales

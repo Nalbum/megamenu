@@ -30,6 +30,33 @@ const byte ROT_MAGIC = 0xD8;
 const int  EEPROM_ADDR_MOY = 3000;
 const byte MOY_MAGIC  = 0xD9;
 const byte NB_SLOTS_MOY   = 4;
+// v74a : INTEGRITE — un CRC8 des 4090 premiers octets est stocke a 4090-4091
+// (zone jamais utilisee : les slots MOY s'arretent a 4056). Verifie au boot ;
+// rafraichi en fin de setup puis toutes les 10 min. Une ecriture interrompue
+// (coupure) ou une corruption -> remise a l'usine au demarrage suivant.
+const int  EEPROM_ADDR_CRC  = 4090;
+const byte CRC_MAGIC        = 0xC4;
+
+static byte crc8EEPROM(int jusquA) {
+  byte crc = 0;
+  for (int a = 0; a < jusquA; a++) {
+    crc ^= EEPROM.read(a);
+    for (byte k = 0; k < 8; k++) crc = (crc & 0x80) ? (byte)((crc << 1) ^ 0x07) : (byte)(crc << 1);
+  }
+  return crc;
+}
+
+void verifierIntegrite() {
+  if (EEPROM.read(EEPROM_ADDR_CRC) != CRC_MAGIC) return;  // premiere installation
+  if (crc8EEPROM(EEPROM_ADDR_CRC) != EEPROM.read(EEPROM_ADDR_CRC + 1))
+    EEPROM.update(EEPROM_ADDR_VERSION, 255);              // -> remise a l'usine
+}
+
+void rafraichirCRC() {
+  if (EEPROM_ADDR_CRC + 2 > (int)EEPROM.length()) return;
+  EEPROM.update(EEPROM_ADDR_CRC, CRC_MAGIC);
+  EEPROM.update(EEPROM_ADDR_CRC + 1, crc8EEPROM(EEPROM_ADDR_CRC));
+}
 const int  TAILLE_SLOT_MOY = 264;    // sizeof(InstantaneMoyennes) = 258 < 264
 
 const uint32_t MASQUE_ACCUEIL_DEFAUT  = (1UL<<0) | (1UL<<2) | (1UL<<3) | (1UL<<6);
