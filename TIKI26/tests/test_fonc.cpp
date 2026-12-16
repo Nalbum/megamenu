@@ -17,11 +17,11 @@ void setup(); void loop();
 int erreurs = 0;
 #define CHK(c, m) do { printf("%s %s\n", (c)?"OK  ":"ECHEC", m); if(!(c)) erreurs++; } while (0)
 
-extern bool foncBrowse, foncPicker;
 #include <interface.h>
+extern byte modeEcran;
+extern bool foncSousNavigateur;
 extern byte foncBrowseSel, foncPickerSel, foncNbPages;
 extern byte foncPage[40];
-extern bool pagePicker;
 extern bool alarmeMenuOuvert, editionAlarme;
 extern byte pagePickerSelection;
 void actionClic(); void actionTourner(int);
@@ -38,7 +38,7 @@ int main(){
   masqueAccueil2[0] = (1UL<<0)|(1UL<<3)|(1UL<<8);
   // --- 1) ouvrirNavigateurFonctions direct ---
   ouvrirNavigateurFonctions();
-  CHK(foncBrowse && !foncPicker, "navigateur ouvert");
+  CHK(modeEcran == EM_FONCBROWSE, "navigateur ouvert");
   CHK(foncNbPages == 7, "7 pages (4 principal + 3 secondaire, sans doublon)");
   CHK(foncPage[0] == 2 && foncPage[4] == 0 && foncPage[6] == 8, "principal d'abord, secondaire ensuite");
   // --- 2) Encodeur : tourne dans les pages ---
@@ -48,33 +48,33 @@ int main(){
   CHK(foncBrowseSel == 6, "encodeur : boucle par la fin");
   // --- 3) Clic simple -> retour ACCUEIL ---
   actionClic();
-  CHK(!foncBrowse && page == PAGE_ACCUEIL, "clic simple -> ACCUEIL");
+  CHK(modeEcran != EM_FONCBROWSE && page == PAGE_ACCUEIL, "clic simple -> ACCUEIL");
   // --- 4) v72m : double-clic page fonction -> selecteur dedie ---
   ouvrirNavigateurFonctions();
   actionTourner(3);
   dblclic();
-  CHK(foncBrowse && foncPicker && foncPickerSel == 3, "double-clic navigateur -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && foncPickerSel == 3, "double-clic navigateur -> selecteur dedie");
   // --- 5) Clic dans le selecteur dedie -> page fonction ---
   actionClic();
-  CHK(!foncPicker && foncBrowse && foncBrowseSel == 3, "clic selecteur dedie -> page fonction");
+  CHK(modeEcran == EM_FONCBROWSE && foncBrowseSel == 3, "clic selecteur dedie -> page fonction");
   // --- 6) v72m : double-clic page fonction -> selecteur dedie, puis -> principal ---
   dblclic();
-  CHK(foncPicker && !pagePicker && foncBrowseSel == 3, "double-clic page fonction -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && foncBrowseSel == 3, "double-clic page fonction -> selecteur dedie");
   dblclic();
-  CHK(!foncPicker && pagePicker && pagePickerSelection == NB_PAGES, "double-clic selecteur dedie -> selecteur principal");
+  CHK(modeEcran == EM_PAGEPICKER && pagePickerSelection == NB_PAGES, "double-clic selecteur dedie -> selecteur principal");
   // --- 7) Ligne PLEIN ECRAN -> selecteur dedie -> page fonction ---
   actionClic();
-  CHK(foncPicker && !pagePicker && foncBrowse, "ligne PLEIN ECRAN -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && foncSousNavigateur, "ligne PLEIN ECRAN -> selecteur dedie");
   actionClic();
-  CHK(foncBrowse && !foncPicker && foncBrowseSel == 0, "clic -> page fonction");
+  CHK(modeEcran == EM_FONCBROWSE && foncBrowseSel == 0, "clic -> page fonction");
   // --- 8) Selecteur principal, ligne ACCUEIL ---
   dblclic();                                   // page fonction -> selecteur dedie
-  CHK(foncPicker && !pagePicker, "retour selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER, "retour selecteur dedie");
   dblclic();                                   // selecteur dedie -> selecteur principal
-  CHK(pagePicker && pagePickerSelection == NB_PAGES, "retour selecteur principal");
+  CHK((modeEcran == EM_PAGEPICKER) && pagePickerSelection == NB_PAGES, "retour selecteur principal");
   pagePickerSelection = PAGE_ACCUEIL;
   actionClic();
-  CHK(page == PAGE_ACCUEIL && !pagePicker && !foncBrowse && !foncPicker,
+  CHK(page == PAGE_ACCUEIL && modeEcran != EM_PAGEPICKER && modeEcran != EM_FONCBROWSE && modeEcran != EM_FONCPICKER,
       "clic selecteur ligne ACCUEIL -> ACCUEIL");
   // --- 9) Double-clic dans les alarmes : fiche d'abord, puis liste ---
   page = PAGE_ALARMES;

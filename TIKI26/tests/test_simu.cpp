@@ -21,11 +21,13 @@ int erreurs = 0;
 #define CHK(c, m) do { printf("%s %s\n", (c)?"OK  ":"ECHEC", m); if(!(c)) erreurs++; } while (0)
 
 #include <interface.h>
+extern byte modeEcran;
+extern bool foncSousNavigateur;
 void actionClic(); void actionTourner(int);
 extern int page, profondeur;
-extern bool pagePicker, foncBrowse, foncPicker, alertesChoix, alarmeMenuOuvert, editionAlarme;
+extern bool alertesChoix, alarmeMenuOuvert, editionAlarme;
 extern byte pagePickerSelection, foncBrowseSel;
-void etape(const char* m) { printf("[etape] %s (page=%d prof=%d picker=%d browse=%d fpick=%d)\n", m, page, profondeur, pagePicker, foncBrowse, foncPicker); }
+void etape(const char* m) { printf("[etape] %s (page=%d prof=%d picker=%d browse=%d fpick=%d)\n", m, page, profondeur, (modeEcran == EM_PAGEPICKER), (modeEcran == EM_FONCBROWSE), (modeEcran == EM_FONCPICKER)); }
 void presser() { __sw = LOW; g_ms += 40; loop(); g_ms += 40; loop(); }
 void relacher() { __sw = HIGH; g_ms += 40; loop(); g_ms += 40; loop(); }
 void clic() { presser(); relacher(); g_ms += 700; loop(); }
@@ -61,21 +63,21 @@ int main(){
   cliclong();
   // 4) navigateur complet
   dblclic();
-  CHK(pagePicker, "selecteur de pages ouvert");
+  CHK((modeEcran == EM_PAGEPICKER), "selecteur de pages ouvert");
   pagePickerSelection = NB_PAGES;
   clic();                                      // PLEIN ECRAN -> selecteur dedie
-  CHK(foncPicker && foncBrowse, "PLEIN ECRAN -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER, "PLEIN ECRAN -> selecteur dedie");
   for (int i = 0; i < 3; i++) { actionTourner(1); g_ms += 1100; loop(); }
   clic();                                      // -> page fonction
-  CHK(!foncPicker && foncBrowse, "page fonction affichee");
+  CHK(modeEcran == EM_FONCBROWSE, "page fonction affichee");
   g_ms += 2000; loop();                        // rafraichissement 1 Hz
   actionTourner(1); g_ms += 1100; loop();      // rotation sur la page fonction
   dblclic();                                   // -> selecteur dedie
   dblclic();                                   // -> selecteur principal
-  CHK(pagePicker && pagePickerSelection == NB_PAGES, "retour selecteur principal");
+  CHK((modeEcran == EM_PAGEPICKER) && pagePickerSelection == NB_PAGES, "retour selecteur principal");
   pagePickerSelection = PAGE_ACCUEIL;
   clic();
-  CHK(page == PAGE_ACCUEIL && !foncBrowse && !foncPicker, "retour ACCUEIL propre");
+  CHK(page == PAGE_ACCUEIL && modeEcran != EM_FONCBROWSE && modeEcran != EM_FONCPICKER, "retour ACCUEIL propre");
   // 5) 60 s de loop (moyennes, veille non declenchee < 30 s par tranches)
   for (int i = 0; i < 60; i++) { g_ms += 1000; loop(); }
   etape("60 s");

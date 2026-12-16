@@ -303,9 +303,8 @@ void loop() {
         // pages plein ecran ; partout ailleurs (page fonction, menus,
         // selecteurs) : retour ACCUEIL. L'etat est lu AVANT fermerEcrans()
         // (page vaut PAGE_ACCUEIL en arriere-plan du navigateur).
-        bool depuisAccueil = (page == PAGE_ACCUEIL && !profondeur
-                              && !foncBrowse && !foncPicker
-                              && !pagePicker && !homePicker);
+        // v73b : un seul mode d'ecran — ACCUEIL nu = EM_PAGE sans menu ouvert.
+        bool depuisAccueil = (modeEcran == EM_PAGE && page == PAGE_ACCUEIL && !profondeur);
         fermerEcrans();
         // v65 : on ne va sur ALERTES que si la popup est la (alertes en cours,
         // alarme activee, son NON encore coupe). Une fois en sourdine, le clic
@@ -341,32 +340,31 @@ void loop() {
       // d'un cran. Depuis le HAUT d'une page (menu principal, liste
       // d'alarmes fermee, pages de lecture) : SELECTEUR DE PAGES.
       bipMultiple(2);             // v72u : le meme petit clic, double
-      if (pagePicker) {                             // Deja dans le selecteur
-        pagePicker = false;                         // -> on le ferme
+      if (modeEcran == EM_PAGEPICKER) {                             // Deja dans le selecteur
+        modeEcran = EM_PAGE;                         // -> on le ferme
         dessinerMenu();
-      } else if (mareeOuvert) {                     // v70 : calcul de maree ->
-        mareeOuvert = false;                        // retour au menu INFOS
+      } else if (modeEcran == EM_MAREE) {                     // v70 : calcul de maree ->
+        modeEcran = EM_PAGE;                        // retour au menu INFOS
         dessinerMenu();
-      } else if (homePicker) {                      // v72 : LISTE FONCTION
+      } else if (modeEcran == EM_HOMEPICKER) {                      // v72 : LISTE FONCTION
         if (ordreSel) {                             // ordre en cours -> on l'annule
           ordreSel = 0;
           ordreCpt = 0;
           dessinerPickerAccueil();
         } else {
-          homePicker = false;                       // -> retour au menu
+          modeEcran = EM_PAGE;                       // -> retour au menu
           dessinerMenu();
         }
-      } else if (foncPicker) {                      // v72m : selecteur dedie ->
-        foncBrowse = false;                         // le navigateur entier se
-        foncPicker = false;                         // referme : retour au
-        pagePicker = true;                          // selecteur principal
+      } else if (modeEcran == EM_FONCPICKER) {                      // v72m : selecteur dedie ->
+        foncSousNavigateur = false;                 // le navigateur entier se referme :
+        modeEcran = EM_PAGEPICKER;                  // retour au selecteur principal
         pagePickerSelection = NB_PAGES;             // (ligne PLEIN ECRAN
         dessinerMenu();                             // preslectionnee)
-      } else if (foncBrowse) {                      // v72m : page fonction ->
+      } else if (modeEcran == EM_FONCBROWSE) {                      // v72m : page fonction ->
         ouvrirFoncPicker();                         // selecteur de pages dedie
         dessinerMenu();
-      } else if (journalReglages) {                 // v72u : sous-menu journal
-        journalReglages = false;                    // -> retour au journal
+      } else if (modeEcran == EM_JOURNAL_REGLAGES) {                 // v72u : sous-menu journal
+        modeEcran = EM_PAGE;                    // -> retour au journal
         dessinerMenu();
       } else if (page == PAGE_ALARMES && alarmeMenuOuvert) {
         // v72f : remonte CRAN PAR CRAN comme dans les menus : la fiche
@@ -384,7 +382,7 @@ void loop() {
         dessinerMenu();
       } else {                                      // Haut de page quelconque
         fermerEcrans();
-        pagePicker = true;                          // -> SELECTEUR DE PAGES
+        modeEcran = EM_PAGEPICKER;                          // -> SELECTEUR DE PAGES
         pagePickerSelection = constrain(page, 0, NB_PAGES - 1);
         dessinerMenu();
       }
@@ -495,7 +493,7 @@ void loop() {
           majSyntheseAlarmes();
         }
       } else if (!profondeur && page == PAGE_ACCUEIL && !causeAlarme()
-                 && !foncBrowse && !foncPicker && !pagePicker && !homePicker) {
+                 && modeEcran == EM_PAGE) {
         // v72o : pas de bateau par-dessus un ecran plein (navigateur) ni un
         // selecteur ; dessinerMenu() routerait, mais ici on ne dessine QUE
         // le bateau sur les cibles deja affichees.
@@ -552,9 +550,9 @@ void loop() {
     } else if (confirmation != CONF_NONE || popupMemoire
         || (popupAlarmeVisible() && !surAlertes)) {
       // Ecrans modaux : aucun rafraichissement (stabilite)
-    } else if (pagePicker || foncPicker) {
+    } else if ((modeEcran == EM_PAGEPICKER) || (modeEcran == EM_FONCPICKER)) {
       // Statique
-    } else if (foncBrowse) {
+    } else if (modeEcran == EM_FONCBROWSE) {
       // v72o : AVANT les branches par page — 'page' garde la valeur d'avant
       // l'ouverture du navigateur ; sans ce test, majAccueil/majPageAlertes/
       // majSyntheseAlarmes redessinaient l'ancienne page PAR-DESSUS la page
@@ -571,7 +569,7 @@ void loop() {
       } else {
         majSyntheseAlarmes();
       }
-    } else if (!profondeur && page == PAGE_ACCUEIL && !homePicker) {
+    } else if (!profondeur && page == PAGE_ACCUEIL && modeEcran != EM_HOMEPICKER) {
       if (defileActif && !alerteNonAffichee()
           && millis() - tGrappe > MS_PERIODE_GRAPPE[periodeGrappe]) {
         tGrappe = millis();
@@ -582,7 +580,7 @@ void loop() {
         indexGrappe = (byte)((indexGrappe + 1) % nbGrappe);
       }
       majAccueil();
-    } else if (!profondeur && page == PAGE_JOURNAL && !journalReglages) {
+    } else if (!profondeur && page == PAGE_JOURNAL && modeEcran != EM_JOURNAL_REGLAGES) {
       majJournalBord();               // v72t : tableau des tranches de 3 h
     } else if (profondeur) {
       rafraichirInfosModifiees();

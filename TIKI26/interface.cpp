@@ -147,14 +147,14 @@ bool veilleEcran = false;        // v71 : veille 1 (ecran d'attente anime)
 bool pageSpecialActive = false;
 bool popupMemoire = false;
 byte popupMemoireSelection = 0;
-bool pagePicker = false, homePicker = false;
+// v73b : UN SEUL ecran superpose actif a la fois (EM_PAGE = pages normales).
+byte modeEcran = EM_PAGE;
+bool foncSousNavigateur = false;   // EM_FONCPICKER ouvert par-dessus le navigateur
 byte pagePickerSelection = 0, pickerSelection = 0;
-bool journalReglages = false;             // v72u : sous-menu (provisoire) du journal
 byte journalReglagesSel = 0;
 #define JOURNAL_REGLAGES_LIGNES 4
 void dessinerLigneJournalReglages(byte k);   // utilises plus bas (prototypes)
 static void validerJournalReglages();
-bool mareeOuvert = false;                 // v70 : ecran CALCUL DE MAREE
 byte mareeChamp = 0;                      // 0=h.ref 1=haut.ref 2=h.opp 3=haut.opp
 bool mareeEdition = false;                // Edition de la case selectionnee
 byte homePickerFenetre = 0;                // Fenetre du picker accueil (36 lignes)
@@ -169,11 +169,9 @@ byte ordreCpt = 0;               // v72 : cases deja placees dans l'ordre
 // v72f : NAVIGATEUR FONCTIONS PLEIN ECRAN (ligne PLEIN ECRAN du selecteur de
 // pages). Une page par fonction des groupes principal + secondaire, toutes
 // les donnees affichees en grand ; l'encodeur passe d'une page a l'autre.
-// v72m : foncPicker = SELECTEUR DE PAGES DEDIE (restaure) : le double-clic de
-// la page fonction y revient, et son propre double-clic ramene au selecteur
-// principal (ligne PLEIN ECRAN preslectionnee).
-bool foncBrowse = false;         // navigateur ouvert ?
-bool foncPicker = false;         // v72m : selecteur de pages dedie au navigateur
+// v73b : la page fonction plein ecran est le mode EM_FONCBROWSE, le
+// selecteur dedie le mode EM_FONCPICKER (ouvert par-dessus : voir
+// foncSousNavigateur). Son double-clic ramene au selecteur principal.
 byte foncBrowseSel = 0;          // page fonction affichee
 byte foncPickerSel = 0;          // selection dans le selecteur dedie
 byte foncPickerFenetre = 0;      // fenetre de defilement du selecteur
@@ -535,18 +533,14 @@ void fermerEcrans() {
   pendingAction = PENDING_AUCUN;
   profondeur = 0;
   for (byte k = 0; k < 5; k++) debutFenetre[k] = 0;   // Fenetres remises en haut
-  pagePicker = false;
-  homePicker = false;
+  modeEcran = EM_PAGE;            // v73b : ferme TOUS les ecrans superposes
+  foncSousNavigateur = false;
   homePickerFenetre = 0;
-  journalReglages = false;        // v72u : ferme aussi le sous-menu du journal
   journalReglagesSel = 0;
-  foncBrowse = false;             // v72f : ferme aussi le navigateur de fonctions
-  foncPicker = false;             // v72m : ferme aussi le selecteur dedie
   foncPickerSel = 0;
   foncPickerFenetre = 0;
   alertesChoix = false;           // v72m : quitte le mode choix de la page ALERTES
   pageSpecialActive = false;
-  mareeOuvert = false;                      // v70 : ferme le calcul de maree
   mareeEdition = false;
   alarmeMenuOuvert = false;
   editionAlarme = false;
@@ -594,7 +588,7 @@ void appliquerActionDifferee() {
 }
 
 void ouvrirConfigurationAccueil() {
-  homePicker = true;
+  modeEcran = EM_HOMEPICKER;
   pickerSelection = 0;
   homePickerFenetre = 0;
   groupeVert = true;
@@ -792,9 +786,11 @@ void actionClic() {
   }
 
   // v72m : SELECTEUR DEDIE. Clic -> la page fonction choisie.
-  if (foncPicker) {
-    foncPicker = false;
-    foncBrowse = true;                      // v72u : il MANQUAIT l'ouverture de
+  if (modeEcran == EM_FONCPICKER) {
+    // v73b : retour a la couche dessous — la page fonction si le selecteur
+    // avait ete ouvert sur le navigateur, sinon la page d'ou il vient.
+    modeEcran = foncSousNavigateur ? EM_FONCBROWSE : EM_PAGE;
+    foncSousNavigateur = false;
     foncBrowseSel = (foncPickerSel < foncNbPages) ? foncPickerSel : 0;
     dessinerMenu();
     return;
@@ -802,14 +798,14 @@ void actionClic() {
 
   // v72f : NAVIGATEUR. Clic sur une page fonction -> retour a l'ACCUEIL
   // (le double-clic, lui, ouvre le selecteur dedie).
-  if (foncBrowse) {
-    foncBrowse = false;
+  if (modeEcran == EM_FONCBROWSE) {
+    modeEcran = EM_PAGE;
     page = PAGE_ACCUEIL;                    // 1re page du menu principal
     dessinerMenu();
     return;
   }
 
-  if (mareeOuvert) {                          // v70 : ecran CALCUL DE MAREE
+  if (modeEcran == EM_MAREE) {                          // v70 : ecran CALCUL DE MAREE
     if (mareeEdition) {
       mareeEdition = false;                   // Valide la case -> EEPROM (tournant)
       sauverMaree();
@@ -822,20 +818,20 @@ void actionClic() {
   }
 
   // v72u : SOUS-MENU DU JOURNAL DE BORD (provisoire).
-  if (journalReglages) {
+  if (modeEcran == EM_JOURNAL_REGLAGES) {
     validerJournalReglages();
     return;
   }
 
-  if (pagePicker) {
+  if (modeEcran == EM_PAGEPICKER) {
     if (pagePickerSelection >= NB_PAGES) {    // v72m : ligne PLEIN ECRAN
       ouvrirNavigateurFonctions();            // construit la liste des pages
-      ouvrirFoncPicker();                     // -> selecteur dedie
+      ouvrirFoncPicker();                     // -> selecteur dedie (SUR lui)
       dessinerMenu();
       return;
     }
     page = pagePickerSelection;
-    pagePicker = false;
+    modeEcran = EM_PAGE;
     pageSpecialActive = false;
     alarmeMenuOuvert = false;
     editionAlarme = false;
@@ -864,7 +860,7 @@ void actionClic() {
     return;
   }
 
-  if (homePicker) {
+  if (modeEcran == EM_HOMEPICKER) {
     // v72 : lignes 0-4 = options, 5..36 = 32 fonctions, 37 = TOUT ACTIVER,
     // 38 = TOUT DESACTIVER, 39 = RETOUR.
     if (ordreSel) { clicOrdre(); return; }         // v72 : mode ORDRE en cours
@@ -873,7 +869,7 @@ void actionClic() {
     if (pickerSelection == 2) { demarrerOrdre(); return; }      // v72e : Ordre en 3e ligne
     if (pickerSelection == 3) { groupeVert = !groupeVert; dessinerLignePickerAccueil(3); return; }
     if (pickerSelection == 4) { pickerActiverMode = !pickerActiverMode; dessinerLignePickerAccueil(4); return; }
-    if (pickerSelection == PICKER_NB_LIGNES - 1) { homePicker = false; ordreSel = 0; dessinerMenu(); return; }
+    if (pickerSelection == PICKER_NB_LIGNES - 1) { modeEcran = EM_PAGE; ordreSel = 0; dessinerMenu(); return; }
     if (pickerSelection == PICKER_NB_LIGNES - 3) { // TOUT ACTIVER
       courant->masqueFonctions = 0xFFFFFFFFUL;
       marquerDirty();
@@ -1014,7 +1010,7 @@ void actionClic() {
 
   if (!profondeur) {
     if (page == PAGE_ACCUEIL) {
-      pagePicker = true;
+      modeEcran = EM_PAGEPICKER;
       pagePickerSelection = 0;
       dessinerSelectionPagePrincipale();
       return;
@@ -1022,7 +1018,7 @@ void actionClic() {
     if (page == PAGE_JOURNAL) {
       // v72u : le clic ouvre le SOUS-MENU (provisoire) du journal de bord ;
       // la navigation dans les jours s'y trouve (JOUR PRECEDENT/SUIVANT).
-      journalReglages = true;
+      modeEcran = EM_JOURNAL_REGLAGES;
       journalReglagesSel = 0;
       dessinerJournalReglages();
       return;
@@ -1131,7 +1127,7 @@ void actionClic() {
       if (it.action == changerTheme) { edition = true; dessinerLigne(l); }
       else {
         it.action();
-        if (homePicker) dessinerPickerAccueil();
+        if (modeEcran == EM_HOMEPICKER) dessinerPickerAccueil();
         else if (!veilleDemandee) dessinerMenu();
       }
     }
@@ -1169,7 +1165,7 @@ void actionTourner(int crans) {
   }
 
   // v72u : sous-menu du journal — l'encodeur y deplace la selection.
-  if (journalReglages) {
+  if (modeEcran == EM_JOURNAL_REGLAGES) {
     byte ancienne = journalReglagesSel;
     journalReglagesSel =
         (byte)((journalReglagesSel + crans % JOURNAL_REGLAGES_LIGNES + JOURNAL_REGLAGES_LIGNES)
@@ -1181,7 +1177,7 @@ void actionTourner(int crans) {
     return;
   }
 
-  if (pagePicker) {
+  if (modeEcran == EM_PAGEPICKER) {
     byte ancienne = pagePickerSelection;
     pagePickerSelection = ((pagePickerSelection + crans) % (NB_PAGES + 1) + NB_PAGES + 1) % (NB_PAGES + 1);
     if (ancienne != pagePickerSelection) {
@@ -1192,7 +1188,7 @@ void actionTourner(int crans) {
   }
 
   // v72m : selecteur dedie — l'encodeur y fait defiler les pages fonction
-  if (foncPicker) {
+  if (modeEcran == EM_FONCPICKER) {
     if (foncNbPages) {
       byte ancienne = foncPickerSel;
       foncPickerSel = ((foncPickerSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
@@ -1212,7 +1208,7 @@ void actionTourner(int crans) {
   }
 
   // v72f : navigateur de fonctions
-  if (foncBrowse) {
+  if (modeEcran == EM_FONCBROWSE) {
     if (foncNbPages) {
       byte ancienne = foncBrowseSel;
       foncBrowseSel = ((foncBrowseSel + crans) % foncNbPages + foncNbPages) % foncNbPages;
@@ -1221,7 +1217,7 @@ void actionTourner(int crans) {
     return;
   }
 
-  if (mareeOuvert) {                          // v70 : ecran CALCUL DE MAREE
+  if (modeEcran == EM_MAREE) {                          // v70 : ecran CALCUL DE MAREE
     if (mareeEdition) {
       ajusterValeurMaree(mareeChamp, crans);  // Regle la valeur case par case
       dessinerChampMaree(mareeChamp);
@@ -1237,7 +1233,7 @@ void actionTourner(int crans) {
     return;
   }
 
-  if (homePicker) {
+  if (modeEcran == EM_HOMEPICKER) {
     // v72 : MODE ORDRE — l'encodeur ne circule qu'entre les cases ACTIVES
     // du groupe vise (vert ou orange).
     if (ordreSel) {
@@ -1441,7 +1437,7 @@ void dessinerBadgeMemoire() {
   else               fondPage = badgeEnFlash() ? violet : vertPages;
   tft.fillRect(3, 3, 26, 26, fondPage);
   tft.drawRect(3, 3, 26, 26, 0xD6BF);
-  if (pagePicker) {
+  if (modeEcran == EM_PAGEPICKER) {
     tft.fillTriangle(6, 21, 26, 21, 16, 27, 0xFFFF);     // coque
     tft.fillRect(15, 6, 2, 12, 0xFFFF);                  // mat
     tft.fillTriangle(17, 7, 17, 16, 25, 16, C_JAUNE);    // voile
@@ -3355,9 +3351,8 @@ void construirePagesFonctions() {
 void ouvrirNavigateurFonctions() {
   fermerEcrans();                       // ferme pickers/menus/popups
   construirePagesFonctions();
-  foncBrowse = true;
+  modeEcran = EM_FONCBROWSE;
   foncBrowseSel = 0;
-  foncPicker = false;
   foncPickerSel = 0;
   foncPickerFenetre = 0;
 }
@@ -3367,7 +3362,10 @@ void ouvrirNavigateurFonctions() {
 // revient, et son propre double-clic ramene au selecteur principal.
 void ouvrirFoncPicker() {
   if (!foncNbPages) construirePagesFonctions();
-  foncPicker = true;
+  // v73b : la couche dessous est figee a l'ouverture : ouvert depuis le
+  // navigateur, le clic y reviendra ; sinon on rentre a EM_PAGE.
+  foncSousNavigateur = (modeEcran == EM_FONCBROWSE);
+  modeEcran = EM_FONCPICKER;
   foncPickerSel = (foncBrowseSel < foncNbPages) ? foncBrowseSel : 0;
   foncPickerFenetre = 0;
   ajusterFenetreFoncPicker();
@@ -3583,12 +3581,12 @@ void dessinerMenuFond() {
   if (veilleEcran) { dessinerVeilleEcran(); return; }   // v71 : ecran d'attente
   if (confirmation != CONF_NONE) { dessinerConfirmation(); return; }
   if (popupMemoire) { dessinerPopupMemoire(); return; }   // correctif v59
-  if (pagePicker) { dessinerSelectionPagePrincipale(); return; }
-  if (homePicker) { dessinerPickerAccueil(); return; }
-  if (journalReglages) { dessinerJournalReglages(); return; }   // v72u
-  if (foncPicker) { dessinerFoncPicker(); return; }         // v72m : selecteur dedie
-  if (foncBrowse) { dessinerPageFonction(true); return; }   // v72f
-  if (mareeOuvert) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
+  if (modeEcran == EM_PAGEPICKER) { dessinerSelectionPagePrincipale(); return; }
+  if (modeEcran == EM_HOMEPICKER) { dessinerPickerAccueil(); return; }
+  if (modeEcran == EM_JOURNAL_REGLAGES) { dessinerJournalReglages(); return; }   // v72u
+  if (modeEcran == EM_FONCPICKER) { dessinerFoncPicker(); return; }         // v72m : selecteur dedie
+  if (modeEcran == EM_FONCBROWSE) { dessinerPageFonction(true); return; }   // v72f
+  if (modeEcran == EM_MAREE) { dessinerMaree(); return; }           // v70 : CALCUL DE MAREE
   if (!profondeur && page == PAGE_ALERTES) { dessinerPageAlertes(); return; }
   if (!profondeur && page == PAGE_ALARMES) { dessinerPageAlarmes(); return; }
   if (!profondeur && page == PAGE_ACCUEIL) { dessinerAccueil(); return; }
@@ -3614,14 +3612,14 @@ void dessinerMenu() {
 //  elle survit au redemarrage sans user la memoire.
 // ===========================================================================
 void ouvrirMaree() {
-  mareeOuvert = true;
+  modeEcran = EM_MAREE;
   mareeChamp = 0;
   mareeEdition = false;
 }
 
 void effacerMareeDepuisMenu() {
   effacerMaree();                    // bloc memoire : EEPROM remise a zero
-  if (mareeOuvert) { mareeEdition = false; dessinerMaree(); }
+  if (modeEcran == EM_MAREE) { mareeEdition = false; dessinerMaree(); }
 }
 
 // Les 4 cases de saisie, en grille 2 x 2 sous la barre d'entete.
@@ -3873,7 +3871,7 @@ static void validerJournalReglages() {
       } else {
         journalJourAffiche--;                    // jour plus recent
       }
-      journalReglages = false;
+      modeEcran = EM_PAGE;
       dessinerJournal();
       break;
     }
@@ -3881,7 +3879,7 @@ static void validerJournalReglages() {
       if (journalJourAffiche) {
         journalJourAffiche =
             (byte)(journalJourAffiche + 1 >= d.jour ? 0 : journalJourAffiche + 1);
-        journalReglages = false;
+        modeEcran = EM_PAGE;
         dessinerJournal();
       }
       break;
@@ -3889,7 +3887,7 @@ static void validerJournalReglages() {
     case 2:                                      // provisoire : rien a regler
       break;
     default:                                     // RETOUR
-      journalReglages = false;
+      modeEcran = EM_PAGE;
       dessinerJournal();
       break;
   }
@@ -3942,7 +3940,7 @@ void majJournalBord() {
 //  SECTION RAFRAICHISSEMENTS LENTS
 // ===========================================================================
 void rafraichirInfosModifiees() {
-  if (mareeOuvert) return;               // v70 : l'ecran maree est statique
+  if (modeEcran == EM_MAREE) return;               // v70 : l'ecran maree est statique
   static const Menu* dernierMenu = 0;
   static uint16_t empreintes[NB_FONCTIONS];
   const Menu* m = menuActuel();
@@ -3976,8 +3974,9 @@ void rafraichirInfosModifiees() {
 void majTextesDefilants() {
   // v65 : la popup d'alarme remplace la barre d'en-tete : AUCUN rafraichissement
   // du bandeau ni des badges tant qu'elle est visible (elle est au-dessus de tout).
-  if (ecranNoir || confirmation != CONF_NONE || popupMemoire || pagePicker || homePicker
-      || foncPicker || foncBrowse
+  // v73b : tout ecran autre que les pages normales (y compris maree et
+  // sous-menu du journal, oublies avant) bloque les textes defilants.
+  if (ecranNoir || confirmation != CONF_NONE || popupMemoire || modeEcran != EM_PAGE
       || popupAlarmeVisible() || veilleEcran) return;
 
   // v62/v63 : badge page — flash violet apres un clic / changement de page,

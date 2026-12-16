@@ -19,9 +19,10 @@ int erreurs = 0;
 #define CHK(c, m) do { printf("%s %s\n", (c)?"OK  ":"ECHEC", m); if(!(c)) erreurs++; } while (0)
 
 #include <interface.h>
+extern byte modeEcran;
+extern bool foncSousNavigateur;
 void actionTourner(int);
 extern int page;
-extern bool pagePicker, foncBrowse, foncPicker;
 extern byte pagePickerSelection, foncBrowseSel, foncPickerSel;
 extern uint16_t C_GRIS, C_VERT_FIXE, C_BLEU_BARRE;
 
@@ -37,51 +38,51 @@ int main(){
 
   // ---- 1) Entree par la ligne PLEIN ECRAN -> selecteur dedie ----
   dblclic();                                    // haut de l'ACCUEIL -> selecteur de pages
-  CHK(pagePicker, "double-clic haut de page -> selecteur de pages");
+  CHK((modeEcran == EM_PAGEPICKER), "double-clic haut de page -> selecteur de pages");
   pagePickerSelection = NB_PAGES;               // ligne PLEIN ECRAN (derniere)
   clic();
-  CHK(foncPicker && foncBrowse && !pagePicker, "ligne PLEIN ECRAN -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && modeEcran != EM_PAGEPICKER, "ligne PLEIN ECRAN -> selecteur dedie");
 
   // ---- 2) Clic dans le selecteur dedie -> page fonction ----
   clic();
-  CHK(!foncPicker && foncBrowse && foncBrowseSel == 0, "clic selecteur dedie -> page fonction");
+  CHK(modeEcran == EM_FONCBROWSE && foncBrowseSel == 0, "clic selecteur dedie -> page fonction");
   actionTourner(2);
   CHK(foncBrowseSel == 2, "rotation : page fonction suivante");
 
   // ---- 3) Double-clic page fonction -> selecteur dedie ----
   dblclic();
-  CHK(foncPicker && foncBrowse && foncPickerSel == 2, "double-clic page fonction -> selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && foncPickerSel == 2, "double-clic page fonction -> selecteur dedie");
 
   // ---- 4) Double-clic selecteur dedie -> selecteur principal ----
   dblclic();
-  CHK(!foncPicker && pagePicker && pagePickerSelection == NB_PAGES,
+  CHK(modeEcran == EM_PAGEPICKER && pagePickerSelection == NB_PAGES,
       "double-clic selecteur dedie -> selecteur principal (PLEIN ECRAN)");
 
   // ---- 5) Clic simple dans la page fonction -> ACCUEIL ----
   clic();                                       // PLEIN ECRAN -> selecteur dedie
-  CHK(foncPicker && foncBrowse && !pagePicker, "re-entree selecteur dedie");
+  CHK(modeEcran == EM_FONCPICKER && modeEcran != EM_PAGEPICKER, "re-entree selecteur dedie");
   clic();                                       // -> page fonction
-  CHK(foncBrowse && !foncPicker, "retour page fonction");
+  CHK(modeEcran == EM_FONCBROWSE, "retour page fonction");
   clic();
-  CHK(!foncBrowse && !foncPicker && page == PAGE_ACCUEIL, "clic simple page fonction -> ACCUEIL");
+  CHK(modeEcran != EM_FONCBROWSE && modeEcran != EM_FONCPICKER && page == PAGE_ACCUEIL, "clic simple page fonction -> ACCUEIL");
 
   // ---- 6) Clic long -> ACCUEIL sans re-ouverture ----
   dblclic();                                    // ACCUEIL -> selecteur de pages
-  CHK(pagePicker && pagePickerSelection == PAGE_ACCUEIL, "retour selecteur principal");
+  CHK((modeEcran == EM_PAGEPICKER) && pagePickerSelection == PAGE_ACCUEIL, "retour selecteur principal");
   pagePickerSelection = NB_PAGES;
   clic();                                       // PLEIN ECRAN -> selecteur dedie
   clic();                                       // -> page fonction
-  CHK(foncBrowse && !foncPicker, "re-entree page fonction");
+  CHK(modeEcran == EM_FONCBROWSE, "re-entree page fonction");
   courant->alarmesActives = 0;                  // sans alerte : clic long = ACCUEIL
   cliclong();                                   // depuis la page fonction -> ACCUEIL
-  CHK(!foncBrowse && !foncPicker && page == PAGE_ACCUEIL, "clic long page fonction -> ACCUEIL (pas de boucle)");
-  cliclong();                                   // v72s : depuis l'ACCUEIL -> foncPicker
-  CHK(foncPicker && !foncBrowse && page == PAGE_ACCUEIL,
+  CHK(modeEcran != EM_FONCBROWSE && modeEcran != EM_FONCPICKER && page == PAGE_ACCUEIL, "clic long page fonction -> ACCUEIL (pas de boucle)");
+  cliclong();                                   // v72s : depuis l'ACCUEIL -> (modeEcran == EM_FONCPICKER)
+  CHK((modeEcran == EM_FONCPICKER) && modeEcran != EM_FONCBROWSE && page == PAGE_ACCUEIL,
       "v72s : clic long ACCUEIL -> selecteur pages plein ecran");
-  dblclic();                                    // foncPicker -> selecteur principal
-  CHK(pagePicker && pagePickerSelection == NB_PAGES, "v72s : dblclic foncPicker -> selecteur principal");
+  dblclic();                                    // (modeEcran == EM_FONCPICKER) -> selecteur principal
+  CHK((modeEcran == EM_PAGEPICKER) && pagePickerSelection == NB_PAGES, "v72s : dblclic (modeEcran == EM_FONCPICKER) -> selecteur principal");
   dblclic();                                    // selecteur principal -> ferme
-  CHK(!pagePicker && !foncPicker && page == PAGE_ACCUEIL, "v72s : dblclic selecteur -> ferme");
+  CHK(modeEcran != EM_PAGEPICKER && modeEcran != EM_FONCPICKER && page == PAGE_ACCUEIL, "v72s : dblclic selecteur -> ferme");
 
   // ---- 7) Themes : lisibilite adaptee au fond ----
   auto lum = [](uint16_t c) { return ((c >> 11) & 0x1F) * 77 + ((c >> 5) & 0x3F) * 150 + (c & 0x1F) * 29; };

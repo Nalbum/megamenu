@@ -1,4 +1,4 @@
-// v72u : regression — clic foncPicker ouvre la page plein ecran ; journaux
+// v72u : regression — clic (modeEcran == EM_FONCPICKER) ouvre la page plein ecran ; journaux
 // par memoire (B/1/2) ; sous-menu provisoire du journal de bord ; majJournal
 // par tranche + bandeau positif 3 s ; fermerEcrans ; bipMultiple.
 #include <Arduino.h>
@@ -6,6 +6,8 @@
 #include <memoire.h>
 #include <capteurs.h>
 #include <interface.h>
+extern byte modeEcran;
+extern bool foncSousNavigateur;
 #include <journal.h>
 #include <cstdio>
 extern byte foncNbPages;
@@ -29,11 +31,12 @@ int main(){
   setup();
   courant->masqueFonctions = 0xFF;
 
-  // --- 1. clic dans le selecteur dedie -> page plein ecran (foncBrowse)
-  foncPicker = true; foncBrowse = false; foncPickerSel = 2; foncNbPages = 5;
+  // --- 1. clic dans le selecteur dedie (ouvert SUR le navigateur) -> page plein ecran
+  foncSousNavigateur = true;
+  modeEcran = EM_FONCPICKER; foncPickerSel = 2; foncNbPages = 5;
   actionClic();
-  CHK(foncPicker == false, "foncPicker clic : selecteur referme");
-  CHK(foncBrowse == true,  "v72u : clic foncPicker OUVRE la page plein ecran");
+  CHK(modeEcran == EM_FONCBROWSE, "v73b : clic selecteur dedie -> retour page plein ecran");
+  CHK(foncSousNavigateur == false, "v73b : la couche dessous est consommee");
   CHK(foncBrowseSel == 2,  "v72u : la page choisie est memorisee");
 
   // --- 2. journaux par memoire (B/1/2)
@@ -60,28 +63,28 @@ int main(){
   CHK(journalAlarmesNombre() == 1, "v72u : Vider MEM 1 n'a pas touche B");
 
   // --- 3. sous-menu provisoire du journal de bord
-  foncBrowse = false;
-  page = PAGE_JOURNAL; profondeur = 0; journalReglages = false;
+  modeEcran = EM_PAGE;
+  page = PAGE_JOURNAL; profondeur = 0; modeEcran = EM_PAGE;
   actionClic();
-  CHK(journalReglages == true, "v72u : clic journal -> sous-menu ouvert");
+  CHK(modeEcran == EM_JOURNAL_REGLAGES, "v72u : clic journal -> sous-menu ouvert");
   actionTourner(1);
   CHK(journalReglagesSel == 1, "v72u : rotation deplace la selection");
   actionTourner(-1);
   CHK(journalReglagesSel == 0, "v72u : rotation inverse");
   journalReglagesSel = 3;      // RETOUR
   actionClic();
-  CHK(journalReglages == false, "v72u : RETOUR ferme le sous-menu");
+  CHK(modeEcran == EM_PAGE, "v72u : RETOUR ferme le sous-menu");
 
   // jour precedent / suivant via le sous-menu
   journalAlarmesVider();
   d.heure = 4; d.jour = 12;
   journalAlarmesEnregistrer(1, false, 20.0f);   // entree jour 12, tranche 1
   d.jour = 13;                                  // lendemain : jour 12 navigable
-  journalReglages = true; journalReglagesSel = 0;   // JOUR PRECEDENT
+  modeEcran = EM_JOURNAL_REGLAGES; journalReglagesSel = 0;   // JOUR PRECEDENT
   actionClic();
-  CHK(journalReglages == false, "v72u : JOUR PRECEDENT referme le menu");
+  CHK(modeEcran == EM_PAGE, "v72u : JOUR PRECEDENT referme le menu");
   CHK(journalJourAffiche == 12, "v72u : JOUR PRECEDENT -> jour 12 (plus ancien)");
-  journalReglages = true; journalReglagesSel = 1;   // JOUR SUIVANT
+  modeEcran = EM_JOURNAL_REGLAGES; journalReglagesSel = 1;   // JOUR SUIVANT
   actionClic();
   CHK(journalJourAffiche == 0, "v72u : JOUR SUIVANT -> retour aujourd'hui");
   journalJourAffiche = 0;
@@ -95,9 +98,9 @@ int main(){
   CHK(true, "majBandeauPositifAlertes : rotation 3 s sans erreur");
 
   // --- 5. fermerEcrans ferme le sous-menu
-  journalReglages = true; journalReglagesSel = 2;
+  modeEcran = EM_JOURNAL_REGLAGES; journalReglagesSel = 2;
   fermerEcrans();
-  CHK(journalReglages == false && journalReglagesSel == 0,
+  CHK(modeEcran == EM_PAGE && journalReglagesSel == 0,
       "v72u : fermerEcrans referme le sous-menu");
 
   // --- 6. bipMultiple jouable (no-op sur PC)

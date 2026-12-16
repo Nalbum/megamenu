@@ -135,7 +135,6 @@ extern bool veilleEcran;           // v71 : veille 1 = ecran d'attente anime
 extern bool pageSpecialActive;
 extern bool popupMemoire;
 extern byte popupMemoireSelection;
-extern bool pagePicker, homePicker;
 extern byte pagePickerSelection, pickerSelection;
 extern byte homePickerFenetre;            // Fenetre du picker accueil (36 lignes)
 extern bool groupeVert;
@@ -224,15 +223,28 @@ void dessinerValeurFicheAlarme();
 void dessinerAideFicheAlarme();
 void dessinerConfirmation();
 void dessinerLigne(int i);
+// v73b : les ecrans superposes sont UN SEUL mode (plus 6 booleens a combiner
+// dans dessinerMenuFond, actionClic, actionTourner, fermerEcrans et le .ino).
+// Un seul ecran actif a la fois ; EM_PAGE = les pages du menu principal.
+enum : byte {
+  EM_PAGE = 0,          // pages du menu principal (page / profondeur)
+  EM_PAGEPICKER,        // selecteur de pages
+  EM_HOMEPICKER,        // liste des fonctions de l'accueil
+  EM_MAREE,             // ecran CALCUL DE MAREE
+  EM_JOURNAL_REGLAGES,  // sous-menu provisoire du journal de bord
+  EM_FONCBROWSE,        // page fonction plein ecran
+  EM_FONCPICKER         // selecteur dedie des pages plein ecran
+};
+extern byte modeEcran;
+extern bool foncSousNavigateur;       // selecteur dedie ouvert sur le navigateur
+
 // v70 : la page INFOS A BORD est un vrai menu ; le calcul de maree est un
 // ecran dedie (saisie 4 cases + tableau des douziemes + courant).
-extern bool mareeOuvert;                  // Ecran CALCUL DE MAREE affiche
 void ouvrirMaree();                       // ACTION du menu INFOS
 void dessinerMaree();
 
 // v72f : NAVIGATEUR DE FONCTIONS PLEIN ECRAN (ligne PLEIN ECRAN du
 // selecteur de pages ; le double-clic ouvre le selecteur dedie).
-extern bool foncBrowse, foncPicker;       // v72m : navigateur + selecteur dedie
 extern byte foncBrowseSel, foncPickerSel;
 void ouvrirNavigateurFonctions();
 void ouvrirFoncPicker();                  // v72m : selecteur dedie
@@ -241,7 +253,6 @@ void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
 void majJournalBord();               // v72t : rafraichi si le contenu change
-extern bool journalReglages;         // v72u : sous-menu (provisoire) du journal
 extern byte journalReglagesSel;      // v72u : ligne choisie dans ce sous-menu
 void dessinerJournalReglages();      // v72u
 void dessinerSelectionPagePrincipale();
