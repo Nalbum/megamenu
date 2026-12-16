@@ -1,6 +1,7 @@
 #include "memoire.h"
 #include <EEPROM.h>
 #include "capteurs.h"
+#include "i2c_capteurs.h"
 
 Params basic;
 Params custom[2];
@@ -375,6 +376,7 @@ void appliquerHorloge() {
   d.annee  = 2000 + constrain(regAnnee, 0, 99);
   startMillis = millis();
   sauverGlobaux();     // Seule ecriture d'horloge : quand l'utilisateur regle
+  rtcEcrireReglage(regHeure, regMinute, regJour, regMois, regAnnee); // v74b
 }
 
 // ---------------------------------------------------------------------------

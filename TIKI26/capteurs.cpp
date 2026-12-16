@@ -1,5 +1,6 @@
 #include "capteurs.h"
 #include "memoire.h"
+#include "i2c_capteurs.h"
 
 // ---------------------------------------------------------------------------
 //  DONNEES VIVANTES + SIMULATION
@@ -102,6 +103,7 @@ void lireDonnees() {
   simulerNavigation(t); simulerEnergie(t); simulerMachine(t);
   simulerNMEA2000(t);
 #endif
+  capteursI2C_tic();    // v74b : DS3231/BMP180 presentes -> ils ecrasent la simu
 }
 
 // ---------------------------------------------------------------------------

@@ -19,6 +19,7 @@
 #include "memoire.h"
 #include "interface.h"
 #include "journal.h"
+#include "i2c_capteurs.h"
 
 // ============================================================================
 //  MATERIEL PHYSIQUE : encodeur, bouton, buzzer, LED, relais, cales
@@ -236,6 +237,9 @@ void setup() {
 
   startMillis = millis();
   charger();                    // Memoire : lit l'EEPROM (ou migre)
+  capteursI2C_init();           // v74b : DS3231 + BMP180 (SDA 20 / SCL 21) ;
+                                // si la RTC est reglee, elle ECRASE l'horloge
+                                // sauvegardee dans l'EEPROM.
   initMoyennes();               // Capteurs : remet les fenetres a zero
   memoireChargerMoyennes();     // NOUVEAU : restitue le dernier instantane
   chargerRotation();
