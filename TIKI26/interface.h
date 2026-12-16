@@ -142,6 +142,12 @@ extern byte homePickerFenetre;            // Fenetre du picker accueil (36 ligne
 extern bool groupeVert;
 extern bool pickerActiverMode;      // v72 : ligne Activation (ACTIVEE/DESACTIVEE)
 extern byte ordreSel, ordreCpt;     // v72 : mode ORDRE en cours + cases placees
+extern bool confirmRaz;             // v75b : confirmation TOUT DESACTIVER en attente
+extern unsigned long confirmRazMs;  // v75b : echeance de la confirmation
+void construireListePicker();       // v75b : familles -> lignes du picker
+byte fonctionDeLigne(byte r);       // v75b : ligne -> fonction (255 = titre)
+int8_t familleDeLigne(byte r);      // v75b : ligne -> famille (-1 = aucune)
+const char* nomFamille(int8_t f);   // v75b : nom du titre de famille
 extern byte indexGrappe;
 extern unsigned long tGrappe;
 extern int8_t instrumentsAccueil[4];

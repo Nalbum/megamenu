@@ -439,15 +439,38 @@ void dessinerLignePickerAccueil(byte i) {
     tft.setCursor(10, y + 3);
     tft.print(F(">>> TOUT ACTIVER <<<"));
   } else if (i == PICKER_NB_LIGNES - 2) {
-    tft.setTextColor(sel ? C_SEL_TXT : C_ROSE, bg);
+    // v75b : confirmation en attente -> la ligne passe en rouge 4 s
+    bool enConfirm = confirmRaz && (long)(millis() - confirmRazMs) < 0;
+    tft.setTextColor(sel ? C_SEL_TXT : (enConfirm ? C_ROUGE : C_ROSE), bg);
     tft.setCursor(10, y + 3);
-    tft.print(F(">>> TOUT DESACTIVER <<<"));
+    tft.print(enConfirm ? F(">>> CONFIRMER ? <<<") : F(">>> TOUT DESACTIVER <<<"));
   } else if (i == PICKER_NB_LIGNES - 1) {
     tft.setTextColor(sel ? C_SEL_TXT : C_ORANGE, bg);
     tft.setCursor(10, y + 3);
     tft.print(F("< RETOUR"));
+  } else if (familleDeLigne(i) >= 0) {
+    // v75b : TITRE de famille — cliquable (active/desactive la famille entiere)
+    uint16_t bgT = sel ? C_SELECT : C_NUIT;
+    tft.fillRect(0, y, 240, 12, bgT);
+    byte nbActives = 0, nbF = 0;
+    for (byte k = i + 1; k < PICKER_NB_LIGNES - 3; k++) {
+      byte fn = fonctionDeLigne(k);
+      if (fn == 255) break;
+      nbF++;
+      if (courant->masqueFonctions & (1ULL << fn)) nbActives++;
+    }
+    tft.setTextSize(1);
+    tft.setTextColor(sel ? C_SEL_TXT : C_JAUNE, bgT);
+    tft.setCursor(10, y + 3);
+    tft.print(nomFamille(familleDeLigne(i)));
+    tft.setTextColor(sel ? C_SEL_TXT : (nbActives ? C_VERT_FIXE : C_GRIS), bgT);
+    tft.setCursor(190, y + 3);
+    tft.print(nbActives);
+    tft.print('/');
+    tft.print(nbF);
+    tft.fillRect(5, y, 2, 12, sel ? C_SEL_TXT : C_JAUNE);
   } else {
-    byte ins = i - 5;
+    byte ins = fonctionDeLigne(i);
     bool fonctionOk = (courant->masqueFonctions & (1ULL << ins)) != 0;
     bool dansVert = (masqueAccueil[modeActuel] & (1ULL << ins)) != 0;
     bool dansOrange = (masqueAccueil2[modeActuel] & (1ULL << ins)) != 0;

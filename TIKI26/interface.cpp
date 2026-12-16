@@ -154,14 +154,64 @@ byte pagePickerSelection = 0, pickerSelection = 0;
 byte journalReglagesSel = 0;
 byte mareeChamp = 0;                      // 0=h.ref 1=haut.ref 2=h.opp 3=haut.opp
 bool mareeEdition = false;                // Edition de la case selectionnee
-byte homePickerFenetre = 0;                // Fenetre du picker accueil (36 lignes)
-// Picker "Affich. accueil" : 3 options + 32 fonctions + RETOUR, 15 visibles
-extern const byte PICKER_NB_LIGNES = NB_FONCTIONS + 8;  // v72 : 5 options + 32 fonctions + 2 actions + retour
+byte homePickerFenetre = 0;                // Fenetre du picker accueil (63 lignes)
+// v75b : 5 options + 8 TITRES de familles + 47 fonctions + 2 actions + retour
+extern const byte PICKER_NB_LIGNES = NB_FONCTIONS + 16;
 extern const byte PICKER_VISIBLES  = 15;
 bool groupeVert = true;
 bool pickerActiverMode = true;   // v72 : ligne "Activation" (ACTIVEE/DESACTIVEE)
 byte ordreSel = 0;               // v72 : mode ORDRE en cours (0=non, 1=vert, 2=orange)
 byte ordreCpt = 0;               // v72 : cases deja placees dans l'ordre
+bool confirmRaz = false;         // v75b : confirmation "TOUT DESACTIVER"
+unsigned long confirmRazMs = 0;
+
+// ---- v75b : FAMILLES du picker — les 47 fonctions regroupees par theme ----
+// La liste altere titres de familles (cliquables : active/desactive TOUTE la
+// famille) et fonctions. Les indices de fonctions ne changent PAS (EEPROM,
+// masques, ordres d'accueil et journal restent compatibles).
+static const uint8_t FP_NAV[]     = {1,2,3,4,22,25,30,32,33,26};
+static const uint8_t FP_COMPAS[]  = {23,24,34,35,36};
+static const uint8_t FP_VENT[]    = {0,31,16,17,18};
+static const uint8_t FP_MOTEUR[]  = {12,13,14,37,38,21};
+static const uint8_t FP_ENERGIE[] = {6,7,9,15,27,10,11,28,29,8,39,40};
+static const uint8_t FP_AC[]      = {41,42,43};
+static const uint8_t FP_CONFORT[] = {5,19,20};
+static const uint8_t FP_AIS[]     = {44,45,46};
+struct FamillePicker { const char* nom; const uint8_t* fns; byte nb; };
+static const FamillePicker FAMILLES_PICKER[] = {
+  { "NAVIGATION",  FP_NAV,     10 },
+  { "COMPAS",      FP_COMPAS,   5 },
+  { "VENT/METEO",  FP_VENT,     5 },
+  { "MOTEUR",      FP_MOTEUR,   6 },
+  { "ENERGIE",     FP_ENERGIE, 12 },
+  { "RESEAU 230V", FP_AC,       3 },
+  { "CONFORT",     FP_CONFORT,  3 },
+  { "AIS",         FP_AIS,      3 },
+};
+#define NB_FAMILLES_PICKER 8
+byte lignesFonction[64];        // ligne picker -> fonction (255 = titre famille)
+byte familleDeLigneTab[64];     // ligne picker -> famille (255 = aucune)
+byte ligneDeFonctionTab[47];    // fonction -> ligne picker
+
+void construireListePicker() {
+  byte r = 5;
+  for (byte f = 0; f < NB_FAMILLES_PICKER; f++) {
+    lignesFonction[r] = 255; familleDeLigneTab[r] = f; r++;
+    for (byte k = 0; k < FAMILLES_PICKER[f].nb; k++) {
+      byte fn = FAMILLES_PICKER[f].fns[k];
+      lignesFonction[r] = fn; familleDeLigneTab[r] = 255; ligneDeFonctionTab[fn] = r; r++;
+    }
+  }
+}
+byte fonctionDeLigne(byte r) {
+  return (r >= 5 && r < PICKER_NB_LIGNES - 3) ? lignesFonction[r] : 255;
+}
+int8_t familleDeLigne(byte r) {
+  return (r >= 5 && r < PICKER_NB_LIGNES - 3) ? (int8_t)familleDeLigneTab[r] : -1;
+}
+const char* nomFamille(int8_t f) {
+  return (f >= 0 && f < NB_FAMILLES_PICKER) ? FAMILLES_PICKER[f].nom : "";
+}
 
 // v72f : NAVIGATEUR FONCTIONS PLEIN ECRAN (ligne PLEIN ECRAN du selecteur de
 // pages). Une page par fonction des groupes principal + secondaire, toutes
@@ -593,6 +643,8 @@ void ouvrirConfigurationAccueil() {
   pickerActiverMode = true;      // v72 : on entre en mode activation
   ordreSel = 0;                  // v72 : pas d'ordre en cours
   ordreCpt = 0;
+  confirmRaz = false;            // v75b : confirmation annulee a la reouverture
+  construireListePicker();
 }
 
 // ---------------------------------------------------------------------------
@@ -621,13 +673,14 @@ void demarrerOrdre() {
   ordreSel = groupeVert ? 1 : 2;
   ordreCpt = 0;
   for (byte i = 0; i < NB_FONCTIONS; i++)        // selection = 1re case du groupe
-    if (masque & (1ULL << i)) { pickerSelection = i + 5; break; }
+    if (masque & (1ULL << i)) { pickerSelection = ligneDeFonctionTab[i]; break; }
   assurerFenetrePicker();
   dessinerPickerAccueil();
 }
 
 void clicOrdre() {
-  byte ins = pickerSelection - 5;
+  byte ins = fonctionDeLigne(pickerSelection);
+  if (ins == 255) return;                      // v75b : titre de famille -> rien
   uint32_t masque = (ordreSel == 1 ? masqueAccueil[modeActuel] : masqueAccueil2[modeActuel])
                     & courant->masqueFonctions;
   if (!(masque & (1ULL << ins))) return;
@@ -677,11 +730,14 @@ void clicOrdre() {
     dessinerPickerAccueil();                     // ...mais on RESTE dans la liste
   } else {
     byte suivant = pickerSelection;              // prochaine case libre (pas auto)
-    for (byte step = 1; step <= NB_FONCTIONS; step++) {
-      byte cand = 5 + ((ins + step) % NB_FONCTIONS);
-      if (!(masque & (1ULL << (cand - 5)))) continue;
+    const byte zone = PICKER_NB_LIGNES - 8;      // 55 lignes de fonctions/titres
+    for (byte step = 1; step <= zone; step++) {
+      byte cand = 5 + ((pickerSelection - 5 + step) % zone);
+      byte insC = fonctionDeLigne(cand);
+      if (insC == 255) continue;
+      if (!(masque & (1ULL << insC))) continue;
       bool placee = false;
-      for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == (byte)(cand - 5)) placee = true;
+      for (byte k = 0; k < ordreCpt; k++) if (ordre[k] == insC) placee = true;
       if (!placee) { suivant = cand; break; }
     }
     byte ancienne = pickerSelection;
@@ -875,6 +931,15 @@ void actionClic() {
       return;
     }
     if (pickerSelection == PICKER_NB_LIGNES - 2) { // TOUT DESACTIVER
+      // v75b : action destructive -> double clic (confirmation 4 s).
+      if (confirmRaz && (long)(millis() - confirmRazMs) >= 0) confirmRaz = false;
+      if (!confirmRaz) {
+        confirmRaz = true;
+        confirmRazMs = millis() + 4000;
+        dessinerLignePickerAccueil(pickerSelection);
+        return;
+      }
+      confirmRaz = false;
       courant->masqueFonctions = 0;
       masqueAccueil[modeActuel] = 0;
       masqueAccueil2[modeActuel] = 0;
@@ -883,7 +948,30 @@ void actionClic() {
       rafraichirPickerFonctions();
       return;
     }
-    byte ins = pickerSelection - 5;
+    // v75b : titre de famille = active/desactive TOUTE la famille
+    int8_t fam = familleDeLigne(pickerSelection);
+    if (fam >= 0) {
+      bool aucuneActive = true;
+      for (byte k = 0; k < FAMILLES_PICKER[fam].nb; k++)
+        if (courant->masqueFonctions & (1ULL << FAMILLES_PICKER[fam].fns[k])) aucuneActive = false;
+      for (byte k = 0; k < FAMILLES_PICKER[fam].nb; k++) {
+        byte fn = FAMILLES_PICKER[fam].fns[k];
+        if (aucuneActive) courant->masqueFonctions |= (1ULL << fn);
+        else {
+          courant->masqueFonctions &= ~(1ULL << fn);
+          masqueAccueil[modeActuel]  &= ~(1ULL << fn);
+          masqueAccueil2[modeActuel] &= ~(1ULL << fn);
+        }
+      }
+      sauverMasqueAccueil();
+      marquerDirty();
+      rafraichirPickerFonctions();
+      chargerInstrumentsAccueil();
+      forceAccueil = true;
+      return;
+    }
+    byte ins = fonctionDeLigne(pickerSelection);
+    if (ins == 255) return;
     if (pickerActiverMode) {
       // Mode ACTIVEE : la fonction est activee puis bascule dans/hors du
       // groupe vise (vert si "Principale", orange si "Secondaire", 4 max).
@@ -1246,9 +1334,10 @@ void actionTourner(int crans) {
         pickerSelection += (crans > 0) ? 1 : -1;
         if (pickerSelection < 5) pickerSelection = PICKER_NB_LIGNES - 4;
         if (pickerSelection > PICKER_NB_LIGNES - 4) pickerSelection = 5;
-        bool libre = (masque & (1ULL << (pickerSelection - 5))) != 0;
+        byte insL = fonctionDeLigne(pickerSelection);
+        bool libre = (insL != 255) && (masque & (1ULL << insL)) != 0;
         for (byte k = 0; k < ordreCpt && libre; k++)
-          if (ordre[k] == (byte)(pickerSelection - 5)) libre = false;
+          if (ordre[k] == insL) libre = false;
         if (libre || pickerSelection == ancienne) break;
       }
       if (ancienne == pickerSelection) return;
