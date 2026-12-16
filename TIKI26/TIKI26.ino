@@ -38,6 +38,11 @@ const byte CALE_BAB = 30, CALE_TRI = 31;
 const bool LED_ANODE_COMMUNE = false;  // Cablage de la LED RVB
 const int  PAS_PAR_CRAN      = 4;      // 4 impulsions encodeur = 1 cran
 
+// v74b : I2C 20 (SDA) / 21 (SCL) = DS3231 (0x68) + BMP180 (0x77).
+// Serial1 (18/19) est RESERVEE au futur lien inter-Arduino (relais) : ne
+// rien y brancher. RTC SQW/32K non utilisees par le logiciel (cablees
+// 24/25 par prudence, elles peuvent aussi rester librement deconnectees).
+
 // v71 : DOUBLE VEILLE REGLABLE (reglages > ECRAN) :
 //  - veille1 : ecran de veille ANIME, apres 10 s..5 min d'inactivite ;
 //  - veille  : extinction TOTALE (retroeclairage), EN PLUS de la veille 1.
