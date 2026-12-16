@@ -88,7 +88,7 @@ void rtcForcerRelecture() { relireRTC = true; }
 //  d'attente). Resolution max (OSS = 3) : ~0,01 hPa, 26 ms de conversion.
 //  Surcharge raisonnable : une mesure complete toutes les 10 s.
 // ---------------------------------------------------------------------------
-static int16_t AC1, AC2, AC3, B1, B2, MB, MC, MD;
+static int16_t AC1, AC2, AC3, bmB1, bmB2, MB, MC, MD;
 static uint16_t AC4, AC5, AC6;
 static float tAirCache = 0.0f, pAtmoCache = 0.0f;
 static byte  bmpEtat = 0;              // 0=pret 1=attend T 2=attend P
@@ -98,31 +98,31 @@ static unsigned long bmpT0 = 0, bmpDerniere = 0;
 void bmp180ChargerCalibration(const int16_t v[11]) {
   AC1 = v[0]; AC2 = v[1]; AC3 = v[2];
   AC4 = (uint16_t)v[3]; AC5 = (uint16_t)v[4]; AC6 = (uint16_t)v[5];
-  B1  = v[6]; B2  = v[7];
+  bmB1 = v[6]; bmB2 = v[7];
   MB  = v[8]; MC  = v[9]; MD  = v[10];
 }
 
 float bmp180Temperature(long ut) {
   long X1 = ((ut - (long)AC6) * (long)AC5) >> 15;
   long X2 = ((long)MC * 2048) / (X1 + MD);
-  long B5 = X1 + X2;
-  return (float)((B5 + 8) >> 4) / 10.0f;
+  long bmB5 = X1 + X2;
+  return (float)((bmB5 + 8) >> 4) / 10.0f;
 }
 
 long bmp180Pression(long ut, unsigned long up, byte oss) {
-  long B5 = ((((ut - (long)AC6) * (long)AC5) >> 15) + ((long)MC * 2048) /
+  long bmB5 = ((((ut - (long)AC6) * (long)AC5) >> 15) + ((long)MC * 2048) /
              ((((ut - (long)AC6) * (long)AC5) >> 15) + MD));
-  long B6 = B5 - 4000;
-  long X1 = ((long)B2 * ((B6 * B6) >> 12)) >> 11;
-  long X2 = ((long)AC2 * B6) >> 11;
+  long bmB6 = bmB5 - 4000;
+  long X1 = ((long)bmB2 * ((bmB6 * bmB6) >> 12)) >> 11;
+  long X2 = ((long)AC2 * bmB6) >> 11;
   long X3 = X1 + X2;
-  long B3 = ((((long)AC1 * 4 + X3) << oss) + 2) >> 2;
-  X1 = ((long)AC3 * B6) >> 13;
-  X2 = ((long)B1 * ((B6 * B6) >> 12)) >> 16;
+  long bmB3 = ((((long)AC1 * 4 + X3) << oss) + 2) >> 2;
+  X1 = ((long)AC3 * bmB6) >> 13;
+  X2 = ((long)bmB1 * ((bmB6 * bmB6) >> 12)) >> 16;
   X3 = ((X1 + X2) + 2) >> 2;
-  unsigned long B4 = ((unsigned long)AC4 * (unsigned long)(X3 + 32768)) >> 15;
-  unsigned long B7 = (up - (unsigned long)B3) * (unsigned long)(50000UL >> oss);
-  long p = (B7 < 0x80000000UL) ? (long)((B7 << 1) / B4) : (long)((B7 / B4) * 2);
+  unsigned long bmB4 = ((unsigned long)AC4 * (unsigned long)(X3 + 32768)) >> 15;
+  unsigned long bmB7 = (up - (unsigned long)bmB3) * (unsigned long)(50000UL >> oss);
+  long p = (bmB7 < 0x80000000UL) ? (long)((bmB7 << 1) / bmB4) : (long)((bmB7 / bmB4) * 2);
   X1 = (p >> 8) * (p >> 8);
   X1 = (X1 * 3038) >> 16;
   X2 = (-7357L * p) >> 16;
