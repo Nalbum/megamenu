@@ -16,12 +16,23 @@
 
 struct EntreeJournal {
   uint8_t heure, minute, seconde;  // Heure de declenchement
+  uint8_t jour;                    // v72t : jour du mois (tranches de 3 h / jour)
   int8_t  fon;                     // Index de fonction (255 = cale mouillee)
   uint8_t sousSeuil;               // 1 = declenchee en passant SOUS le seuil
   int16_t val10;                   // Valeur mesuree, en dixiemes d'unite
 };
 
 const byte JOURNAL_ALARMES_MAX = 10;   // 10 alarmes, puis on ecrase la plus ancienne
+
+// v72t : HORODATAGE SANS DOUBLONS — une seule entree par fonction et par
+// tranche de 3 h (0-3, 3-6, ... 21-24). Si l'entree existe deja :
+//  - valeur PLUS severe (nouveau maximum/minimum selon le sens) -> on la
+//    remplace avec la nouvelle valeur ET la nouvelle heure ;
+//  - sinon -> rien (pas de nouvelle ligne).
+// Nouvelle entree seulement si la fonction n'en a pas dans la tranche.
+// Retourne true si le journal a ete modifie.
+bool journalAlarmesEnregistrer(int8_t fon, bool sousSeuil, float valeur);
+bool journalPositifEnregistrer(int8_t fon, float valeur, bool sensHaut);
 
 void journalAlarmesAjouter(int8_t fon, bool sousSeuil, float valeur);
 void journalAlarmesVider();                       // Remise a zero (menu Reset)

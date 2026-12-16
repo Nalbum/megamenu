@@ -22,6 +22,7 @@ void dessinerBoutonPopupMemoire(byte k);
 void assurerLigneVisibleAlarmes();
 void dessinerLigneAlerte(byte code, int y);
 void dessinerLigneFoncPicker(byte i);   // v72s : redessin incremental du selecteur
+extern byte journalJourAffiche;         // v72t : jour affiche sur le journal de bord
 uint16_t hashLigneAlerte(byte code);
 byte alertesListe(byte* liste);
 void majCompteurPageAlertes();
@@ -1019,8 +1020,28 @@ void actionClic() {
       dessinerSelectionPagePrincipale();
       return;
     }
-    if (page == PAGE_JOURNAL)
-      return;                                  // Page de lecture : statique
+    if (page == PAGE_JOURNAL) {
+      // v72t : clic = navigation dans les jours enregistres (du plus ancien
+      // au jour en cours). Arithmetique naive sur le jour du mois.
+      byte plusAncien = d.jour;
+      for (byte i = 0; i < journalAlarmesNombre(); i++) {
+        byte j = journalAlarmesEntree(i).jour;
+        if (j && j < plusAncien) plusAncien = j;
+      }
+      for (byte i = 0; i < journalPositifNombre(); i++) {
+        byte j = journalPositifEntree(i).jour;
+        if (j && j < plusAncien) plusAncien = j;
+      }
+      if (journalJourAffiche == 0) {
+        if (plusAncien < d.jour) journalJourAffiche = plusAncien;
+      } else if (journalJourAffiche <= plusAncien) {
+        journalJourAffiche = 0;                // retour a aujourd'hui
+      } else {
+        journalJourAffiche--;                  // jour plus recent
+      }
+      dessinerJournal();
+      return;
+    }
     if (page == PAGE_ALERTES) {
       // v72m : le 1er clic active le mode CHOIX (l'encodeur passe alors du
       // defilement des pages au choix des lignes) ; le clic suivant ouvre
@@ -3714,15 +3735,86 @@ void ajusterValeurMaree(byte c, int crans) {
 //  est entierement supprime. La page recevra plus tard une nouvelle
 //  interface dediee (journal.h accueille deja le journal des alarmes).
 // ===========================================================================
+// ===========================================================================
+//  v72t : JOURNAL DE BORD — tableau des 8 tranches de 3 h de la journee
+//  affichee (0-3, 3-6, ... 21-24), avec les alarmes NEGATIVES (rouge) et les
+//  depassements POSITIFS (bleu) horodates dans chaque tranche. Page de
+//  lecture : la rotation fait toujours defiler les pages ; un CLIC revient
+//  aux jours precedemment enregistres (jusqu'au plus ancien), puis revient
+//  a aujourd'hui.
+// ===========================================================================
+byte journalJourAffiche = 0;           // 0 = journee en cours
+
+static void dessinerTrancheJournal(byte t, int y) {
+  char lbl[8];
+  snprintf(lbl, sizeof(lbl), "%02u-%02u", (unsigned)(t * 3), (unsigned)(t * 3 + 3));
+  tft.setTextSize(1);
+  tft.setTextColor(C_GRIS, C_NUIT);
+  tft.setCursor(6, y);
+  tft.print(lbl);
+  int x = 40;
+  // Plus ancienne d'abord (ordre chronologique dans la tranche)
+  for (byte p = 0; p < 2; p++) {
+    byte nb = p ? journalPositifNombre() : journalAlarmesNombre();
+    for (byte k = nb; k > 0; k--) {
+      const EntreeJournal& e = p ? journalPositifEntree(k - 1) : journalAlarmesEntree(k - 1);
+      byte j = e.jour ? e.jour : d.jour;
+      if ((e.heure / 3) != t) continue;
+      if (journalJourAffiche == 0 ? (j != d.jour) : (j != journalJourAffiche)) continue;
+      char nom[12], v[8];
+      bool ok = (e.fon >= 0 && e.fon < (int)NB_FONCTIONS);
+      if (ok) {
+        lireNomInstrument((byte)e.fon, nom, sizeof(nom));
+        dtostrf(e.val10 / 10.0f, 1, decimalesInstrument((byte)e.fon), v);
+      } else {
+        snprintf(nom, sizeof(nom), "CALE");
+        dtostrf(e.val10 / 10.0f, 1, 1, v);
+      }
+      int lon = (int)(strlen(nom) + strlen(v) + 2);
+      if (x + lon * 6 > 236) return;             // tranche pleine
+      tft.setTextColor(p ? C_BLEU : C_ROUGE, C_NUIT);
+      tft.setCursor(x, y);
+      tft.print(nom); tft.print(' '); tft.print(v);
+      x += lon * 6 + 6;
+    }
+  }
+  if (t < 7) tft.drawFastHLine(4, y + 15, 232, C_LIGNE);
+}
+
 void dessinerJournal() {
   tft.setFont(NULL);
   tft.fillScreen(C_NUIT);
   dessinerBandeau(TT_JOURNAL, dessinerIconeJournal, C_MENTHE);
   tft.setTextSize(1);
-  tft.setTextColor(C_GRIS, C_NUIT);
-  tft.setCursor(60, 116);
-  tft.print(F("PAGE EN PREPARATION"));
-  dessinerAide(F("Tourner: pages | CLIC LONG: accueil"));
+  tft.setTextColor(C_MENTHE, C_NUIT);
+  tft.setCursor(10, 38);
+  if (journalJourAffiche == 0) {
+    tft.print(F("AUJOURD'HUI "));
+    tft.print((unsigned)d.jour); tft.print('/');
+    tft.print((unsigned)d.mois);
+  } else {
+    tft.print(F("LE "));
+    tft.print((unsigned)journalJourAffiche); tft.print('/');
+    tft.print((unsigned)d.mois);
+  }
+  for (byte t = 0; t < 8; t++) dessinerTrancheJournal(t, 52 + t * 21);
+  dessinerAide(journalJourAffiche ? F("Clic: jour + recent | Tourner: pages")
+                                  : F("Clic: jour - ancien | Tourner: pages"));
+}
+
+// Rafraichissement 1 Hz : redessin SEULEMENT si le contenu a change.
+void majJournalBord() {
+  uint16_t h = (uint16_t)(journalJourAffiche * 31 + d.heure / 3 + 5);
+  for (byte i = 0; i < journalAlarmesNombre(); i++) {
+    const EntreeJournal& e = journalAlarmesEntree(i);
+    h = (uint16_t)(h * 31 + e.heure + e.val10 + (uint16_t)(uint8_t)e.fon * 7 + e.jour * 11);
+  }
+  for (byte i = 0; i < journalPositifNombre(); i++) {
+    const EntreeJournal& e = journalPositifEntree(i);
+    h = (uint16_t)(h * 31 + e.heure + e.val10 + (uint16_t)(uint8_t)e.fon * 13 + e.jour * 17 + 1);
+  }
+  static uint16_t empreinte = 0xFFFF;
+  if (h != empreinte) { empreinte = h; dessinerJournal(); }
 }
 
 // ===========================================================================

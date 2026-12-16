@@ -239,6 +239,7 @@ void dessinerCarresDroite();              // v72m : 2 carres d'indication de dro
 void dessinerPageFonction(bool complet);  // complet=false : valeur seule
 void dessinerIconePageIdx(byte p, int x, int y, uint16_t c); // Logo d'une page
 void dessinerJournal();
+void majJournalBord();               // v72t : rafraichi si le contenu change
 void dessinerSelectionPagePrincipale();
 void dessinerLigneSelectionPage(byte i);
 void dessinerPickerAccueil();

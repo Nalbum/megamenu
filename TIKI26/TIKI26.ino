@@ -401,15 +401,18 @@ void loop() {
     alarmeAcquitee = false;
     alerteRecente = 0;
     for (byte i = 0; i < NB_FONCTIONS; i++) {
-      if (nouvellesAlarmes & (1UL << i)) {
-        if (!alerteRecente) alerteRecente = i + 1;
-        // v63 : chaque nouvelle alarme est HORODATEE dans le journal
-        // (h:m:s du declenchement + valeur + sens du seuil), 10 max.
-        journalAlarmesAjouter((int8_t)i,
-                              (courant->seuilBasMasque & (1UL << i)) != 0,
-                              valeurInstrument(i));
-      }
+      if ((nouvellesAlarmes & (1UL << i)) && !alerteRecente) alerteRecente = i + 1;
     }
+  }
+  // v72t : HORODATAGE SANS DOUBLONS — chaque alarme en cours est enregistree
+  // a chaque passe : premiere fois dans la tranche de 3 h -> entree ; ensuite
+  // l'entree n'est reecrite (nouvelle valeur + nouvelle heure) que si un
+  // extreme PLUS severe est atteint. Jamais de ligne en chaine.
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
+    if (masqueAlarmeActuel & (1UL << i))
+      journalAlarmesEnregistrer((int8_t)i,
+                                (courant->seuilBasMasque & (1UL << i)) != 0,
+                                valeurInstrument(i));
   }
   if (silenceAlarmeJusquaNouvelle && !masqueAlarmeActuel) {
     silenceAlarmeJusquaNouvelle = false;
@@ -561,6 +564,8 @@ void loop() {
         indexGrappe = (byte)((indexGrappe + 1) % nbGrappe);
       }
       majAccueil();
+    } else if (!profondeur && page == PAGE_JOURNAL) {
+      majJournalBord();               // v72t : tableau des tranches de 3 h
     } else if (profondeur) {
       rafraichirInfosModifiees();
     }
@@ -586,13 +591,15 @@ void loop() {
   if (mPos & ~masquePosPrecedent) {
     bip(60, min(courant->volumeAlarme, 6), 1200);   // 1er bip du "bip-bip"
     tBipPos2 = millis() + 180;
-    // v72s : chaque depassement positif est HORODATE dans son journal dedie
-    // (10 max, on ecrase). Jamais dans le journal des alarmes rouges : il
-    // alimente le bandeau fin de la page ALERTES.
-    uint32_t nouveauxPos = mPos & ~masquePosPrecedent;
-    for (byte i = 0; i < NB_FONCTIONS; i++)
-      if (nouveauxPos & (1UL << i))
-        journalPositifAjouter((int8_t)i, valeurInstrument(i));
+  }
+  // v72s/v72t : depassements positifs HORODATES dans le journal dedie
+  // (10 max), SANS doublons : une entree par fonction et par tranche de 3 h,
+  // reecrite seulement si l'extreme est plus severe. Jamais dans le journal
+  // des alarmes rouges.
+  for (byte i = 0; i < NB_FONCTIONS; i++) {
+    if (mPos & (1UL << i))
+      journalPositifEnregistrer((int8_t)i, valeurInstrument(i),
+                                (courant->seuilBasMasque & (1UL << i)) != 0);
   }
   if (tBipPos2 && millis() >= tBipPos2) {
     tBipPos2 = 0;
